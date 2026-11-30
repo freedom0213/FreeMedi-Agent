@@ -74,6 +74,7 @@ public class SlotQueryService {
     public PortalPage searchPortal(SlotCriteria criteria, int requestedPage) {
         LocalDate from = today();
         LocalDate until = patientWindowEnd(from);
+        HospitalRules.requirePatientDate(criteria.appointmentDate(), from, until);
         if (!rules.bookingEnabled()) return new PortalPage(List.of(), from, until, 1, 0, 0);
         var now = Instant.now(clock);
         int total = mapper.count(criteria, from, until, null, now);

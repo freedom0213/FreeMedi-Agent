@@ -27,6 +27,18 @@ public class HospitalRules {
         public Instant checkInFrom(Instant start) { return start.minus(checkInLead, ChronoUnit.MINUTES); }
     }
 
+    public static void requirePatientDate(LocalDate date, LocalDate start, LocalDate end) {
+        if (date != null && (date.isBefore(start) || date.isAfter(end))) {
+            throw new PatientDateOutsideWindow(end);
+        }
+    }
+
+    public static final class PatientDateOutsideWindow extends IllegalArgumentException {
+        private PatientDateOutsideWindow(LocalDate end) {
+            super("当前可查询至 " + end + "，请在范围内选择日期。");
+        }
+    }
+
     private final HospitalRulesMapper mapper;
 
     public HospitalRules(HospitalRulesMapper mapper) { this.mapper = mapper; }

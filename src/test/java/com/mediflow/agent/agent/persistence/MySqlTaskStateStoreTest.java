@@ -722,7 +722,10 @@ class MySqlTaskStateStoreTest {
                 .andExpect(jsonPath("$.searchEndDate").value(secondDate.toString()))
                 .andExpect(jsonPath("$.slots[0].appointmentDate").value(secondDate.toString()));
         mockMvc.perform(get("/api/v1/slots").param("doctorId", doctor).param("date", excluded.toString()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(0));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("当前可查询至 " + secondDate + "，请在范围内选择日期。"));
+        mockMvc.perform(get("/api/v1/slots").param("doctorId", doctor).param("date", secondDate.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(1));
         mockMvc.perform(get("/api/v1/slots/window"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.searchEndDate").value(secondDate.toString()));
         var boundary = new SlotCriteria(departmentId, null, doctorId, null, secondDate, null, 20);

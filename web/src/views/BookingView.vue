@@ -468,7 +468,7 @@ async function restart() {
               </p>
               <p v-else-if="slotError" class="booking-note booking-error" role="alert"><CircleHelp :size="17" />{{ slotError }}</p>
               <div v-else-if="!groupedSlots.length" class="booking-note booking-empty">
-                <p role="status">{{ outsideWindow ? '所选日期超出查询范围，请选择范围内的日期。' : original
+                <p role="status">{{ outsideWindow ? '当前可查询至 ' + formatAppointmentDate(searchEndDate) + '，请在范围内选择日期。' : original
                   ? '该医生在当前筛选范围内暂无可换时段，可以更换日期或就诊时段。' : '当前条件下暂无号源，可以换一个日期、时段或医生。' }}</p>
                 <button v-if="(!original && doctorId !== null) || appointmentDate || clinicPeriod" class="booking-text" type="button"
                   @click="resetFilters">清除筛选</button>

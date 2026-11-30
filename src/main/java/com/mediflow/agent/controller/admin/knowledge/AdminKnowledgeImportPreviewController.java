@@ -3,6 +3,7 @@ package com.mediflow.agent.controller.admin.knowledge;
 import com.mediflow.agent.knowledge.document.KnowledgeDocType;
 import com.mediflow.agent.knowledge.document.KnowledgeDocument;
 import com.mediflow.agent.knowledge.ingest.KnowledgeImporter;
+import com.mediflow.agent.knowledge.ingest.KnowledgeImportValidationException;
 import com.mediflow.agent.knowledge.admin.KnowledgePublisher;
 import com.mediflow.agent.knowledge.document.KnowledgeStatus;
 import jakarta.servlet.http.HttpServletRequest;
@@ -67,6 +68,11 @@ public class AdminKnowledgeImportPreviewController {
 
     public record PublishRequest(@NotNull @PositiveOrZero Integer expectedPublishedVersion) {}
 
+    @ExceptionHandler(KnowledgeImportValidationException.class)
+    ResponseEntity<Map<String, String>> importValidationError(KnowledgeImportValidationException failure) {
+        return ResponseEntity.badRequest().body(Map.of("error", failure.getMessage()));
+    }
+
     @ExceptionHandler(KnowledgePublisher.PublicationException.class)
     ResponseEntity<Map<String, String>> publicationError(KnowledgePublisher.PublicationException failure) {
         HttpStatus status = switch (failure.problem()) {
@@ -92,7 +98,7 @@ public class AdminKnowledgeImportPreviewController {
         try {
             return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
         } catch (CharacterCodingException invalid) {
-            throw new IllegalArgumentException("文件编码无效，请另存为 UTF-8 后再预览");
+            throw new KnowledgeImportValidationException("文件编码无效，请另存为 UTF-8 后再预览", invalid);
         }
     }
 

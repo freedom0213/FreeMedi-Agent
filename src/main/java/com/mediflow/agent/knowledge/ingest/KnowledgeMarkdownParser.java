@@ -43,11 +43,11 @@ public final class KnowledgeMarkdownParser {
     ParsedDocument parse(String raw, String origin) {
         if (raw.startsWith("\uFEFF")) raw = raw.substring(1);
         if (raw.indexOf('\0') >= 0) {
-            throw new IllegalArgumentException(origin + " 包含无效的空字符，请另存为 UTF-8 文本");
+            throw new KnowledgeImportValidationException(origin + " 包含无效的空字符，请另存为 UTF-8 文本");
         }
         List<String> lines = List.of(raw.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1));
         if (lines.isEmpty() || !FENCE.equals(lines.get(0).strip())) {
-            throw new IllegalArgumentException(origin + " 必须以 " + FENCE + " 开头写入元信息");
+            throw new KnowledgeImportValidationException(origin + " 必须以 " + FENCE + " 开头写入元信息");
         }
         int closing = -1;
         Map<String, String> front = new LinkedHashMap<>();
@@ -62,48 +62,53 @@ public final class KnowledgeMarkdownParser {
             }
             int separator = line.indexOf(':');
             if (separator <= 0) {
-                throw new IllegalArgumentException(origin + " 第 " + (index + 1)
+                throw new KnowledgeImportValidationException(origin + " 第 " + (index + 1)
                         + " 行的元信息不是 key: value 形式");
             }
             String key = line.substring(0, separator).strip();
             String value = line.substring(separator + 1).strip();
             if (!REQUIRED.contains(key) && !OPTIONAL.contains(key)) {
-                throw new IllegalArgumentException(origin + " 出现了无法识别的元信息键：" + key
+                throw new KnowledgeImportValidationException(origin + " 出现了无法识别的元信息键：" + key
                         + "，可用 " + REQUIRED + " 与 " + OPTIONAL);
             }
             if (front.putIfAbsent(key, value) != null) {
-                throw new IllegalArgumentException(origin + " 重复填写了元信息：" + key);
+                throw new KnowledgeImportValidationException(origin + " 重复填写了元信息：" + key);
             }
         }
         if (closing < 0) {
-            throw new IllegalArgumentException(origin + " 的元信息没有用 " + FENCE + " 结束");
+            throw new KnowledgeImportValidationException(origin + " 的元信息没有用 " + FENCE + " 结束");
         }
         for (String key : REQUIRED) {
             if (front.getOrDefault(key, "").isBlank()) {
-                throw new IllegalArgumentException(origin + " 缺少必填元信息：" + key);
+                throw new KnowledgeImportValidationException(origin + " 缺少必填元信息：" + key);
             }
         }
 
         String body = String.join("\n", lines.subList(closing + 1, lines.size())).strip();
         if (body.isEmpty()) {
-            throw new IllegalArgumentException(origin + " 的正文为空");
+            throw new KnowledgeImportValidationException(origin + " 的正文为空");
         }
 
-        KnowledgeDocType type = KnowledgeDocType.from(front.get("type"));
+        KnowledgeDocType type;
+        try {
+            type = KnowledgeDocType.from(front.get("type"));
+        } catch (IllegalArgumentException invalidType) {
+            throw new KnowledgeImportValidationException(invalidType.getMessage(), invalidType);
+        }
         Long departmentId = optionalId(front, "department_id", origin);
         Long doctorId = optionalId(front, "doctor_id", origin);
         if (type == KnowledgeDocType.DOCTOR_PROFILE) {
             if (doctorId == null) {
-                throw new IllegalArgumentException(origin + " 是医生资料，必须给出 doctor_id");
+                throw new KnowledgeImportValidationException(origin + " 是医生资料，必须给出 doctor_id");
             }
             // A doctor profile must also name its department. Leaving it blank would make the profile
             // look like unscoped material and let any department filter reach it.
             if (departmentId == null) {
-                throw new IllegalArgumentException(origin + " 是医生资料，必须给出该医生所属的 department_id");
+                throw new KnowledgeImportValidationException(origin + " 是医生资料，必须给出该医生所属的 department_id");
             }
         }
         if (type == KnowledgeDocType.DEPARTMENT_INTRO && departmentId == null) {
-            throw new IllegalArgumentException(origin + " 是科室资料，必须给出 department_id");
+            throw new KnowledgeImportValidationException(origin + " 是科室资料，必须给出 department_id");
         }
 
         String docNo = limitedField(front, "doc_no", 64, origin);
@@ -117,7 +122,7 @@ public final class KnowledgeMarkdownParser {
     private static String limitedField(Map<String, String> front, String key, int limit, String origin) {
         String value = front.get(key);
         if (value.codePointCount(0, value.length()) > limit) {
-            throw new IllegalArgumentException(origin + " 的 " + key + " 最多 " + limit + " 个字符");
+            throw new KnowledgeImportValidationException(origin + " 的 " + key + " 最多 " + limit + " 个字符");
         }
         return value;
     }
@@ -134,7 +139,7 @@ public final class KnowledgeMarkdownParser {
             }
             return id;
         } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException(origin + " 的 " + key + " 必须是正整数");
+            throw new KnowledgeImportValidationException(origin + " 的 " + key + " 必须是正整数");
         }
     }
 

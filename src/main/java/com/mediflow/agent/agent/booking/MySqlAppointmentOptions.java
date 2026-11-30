@@ -2,6 +2,7 @@ package com.mediflow.agent.agent.booking;
 
 import com.mediflow.agent.agent.tool.MySqlReadToolExecutor;
 import com.mediflow.agent.service.appointment.policy.AppointmentDateParser;
+import com.mediflow.agent.service.appointment.policy.HospitalRules;
 import com.mediflow.agent.service.appointment.query.AvailableSlot;
 import com.mediflow.agent.service.appointment.query.MySqlHospitalDirectory;
 import com.mediflow.agent.service.appointment.query.SlotCriteria;
@@ -50,9 +51,7 @@ public final class MySqlAppointmentOptions implements AppointmentOptions {
         LocalDate today = slots.today();
         var date = AppointmentDateParser.parse(text(changes.containsKey("appointmentDate")
                 ? changes.get("appointmentDate") : saved.get("appointmentDate")), today);
-        if (date != null && (date.isBefore(today) || date.isAfter(slots.patientWindowEnd(today)))) {
-            throw new IllegalArgumentException("当前可查询至 " + slots.patientWindowEnd(today) + "，请在范围内选择日期。");
-        }
+        if (date != null) HospitalRules.requirePatientDate(date, today, slots.patientWindowEnd(today));
         String period = SlotQueryService.normalisePeriod(text(changes.containsKey("clinicPeriod")
                 ? changes.get("clinicPeriod") : saved.get("clinicPeriod")));
         boolean dateFlexible = date != null && flexibility(saved, changes, "appointmentDate", "dateFlexible", date.toString());

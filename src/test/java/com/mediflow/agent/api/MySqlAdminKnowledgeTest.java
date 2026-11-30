@@ -394,7 +394,14 @@ class MySqlAdminKnowledgeTest {
                 .andExpect(status().isForbidden());
 
         preview(new byte[256 * 1024 + 1], admin, token).andExpect(status().isPayloadTooLarge());
-        preview(new byte[]{(byte) 0xc3, 0x28}, admin, token).andExpect(status().isBadRequest())
+        byte[] invalidUtf8 = {(byte) 0xc3, 0x28};
+        preview(invalidUtf8, admin, token).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("文件编码无效，请另存为 UTF-8 后再预览"));
+        mvc.perform(post("/api/v1/admin/knowledge/import-drafts").session(admin).header(token.header(), token.token())
+                        .header("X-Preview-Hash", "unused")
+                        .header("X-Expected-Latest-Version", "0").header("X-Expected-Published-Version", "0")
+                        .contentType("text/markdown; charset=UTF-8").content(invalidUtf8))
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("文件编码无效，请另存为 UTF-8 后再预览"));
         preview(bytes(MARKDOWN.replace("source: 门诊服务台\n", "")), admin, token).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Markdown 文件 缺少必填元信息：source"));

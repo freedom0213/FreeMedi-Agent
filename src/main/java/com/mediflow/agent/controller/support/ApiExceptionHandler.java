@@ -1,5 +1,6 @@
 package com.mediflow.agent.controller.support;
 
+import com.mediflow.agent.service.appointment.policy.HospitalRules.PatientDateOutsideWindow;
 import java.util.Map;
 
 import org.slf4j.Logger;
@@ -29,6 +30,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<Map<String, String>> validation(MethodArgumentNotValidException exception) {
         return ResponseEntity.badRequest().body(Map.of("error", "请求参数无效"));
+    }
+
+    @ExceptionHandler(PatientDateOutsideWindow.class)
+    ResponseEntity<Map<String, String>> outsidePatientWindow(PatientDateOutsideWindow exception) {
+        return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
     }
 
     @ExceptionHandler({IllegalArgumentException.class, SecurityException.class})

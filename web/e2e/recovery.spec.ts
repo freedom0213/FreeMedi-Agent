@@ -29,6 +29,24 @@ test('普通挂号独立恢复医生列表与号源，保留原科室和日期�
   })
 })
 
+test('普通挂号超出查询范围时显示截止日期，清除筛选后可以继续查号', async ({ page, patientApi }) => {
+  const cutoff = '2026-12-16'
+  const outside = '2026-12-17'
+  await page.route(/\/api\/v1\/slots\?/, route => {
+    if (new URL(route.request().url()).searchParams.get('date') !== outside) return route.fallback()
+    return route.fulfill({ status: 400, json: { error: `当前可查询至 ${cutoff}，请在范围内选择日期。` } })
+  })
+  await page.goto('/booking?departmentId=2002')
+  const availableSlots = page.getByText('查询范围内共 3 个号源', { exact: true })
+  await expect(availableSlots).toBeVisible()
+  await page.getByLabel('就诊日期').fill(outside)
+  await expect(page.getByRole('alert')).toHaveText(`当前可查询至 ${cutoff}，请在范围内选择日期。`)
+  await page.getByRole('button', { name: '不限日期', exact: true }).click()
+  await expect(availableSlots).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(patientApi.requestsFor('GET /slots').at(-1)?.query).not.toHaveProperty('date')
+})
+
 test('导诊预约条件中的科室和医生加载失败可以原地重试', async ({ page, patientApi }) => {
   patientApi.failNext('GET /departments')
   await page.goto('/guide')

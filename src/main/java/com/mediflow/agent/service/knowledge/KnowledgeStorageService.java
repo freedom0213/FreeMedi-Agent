@@ -5,6 +5,7 @@ import com.mediflow.agent.knowledge.document.KnowledgeDocType;
 import com.mediflow.agent.knowledge.document.KnowledgeDocument;
 import com.mediflow.agent.knowledge.document.KnowledgeStatus;
 import com.mediflow.agent.knowledge.ingest.KnowledgeChunker;
+import com.mediflow.agent.knowledge.ingest.KnowledgeImportValidationException;
 import com.mediflow.agent.knowledge.ingest.KnowledgeMarkdownParser.ParsedDocument;
 import com.mediflow.agent.mapper.knowledge.KnowledgeMapper;
 import com.mediflow.agent.mapper.knowledge.KnowledgeMapper.AdminChunk;
@@ -32,10 +33,10 @@ public final class KnowledgeStorageService {
 
     public void checkDocumentReferences(Long departmentId, Long doctorId) {
         if (departmentId != null && !mapper.departmentExists(departmentId)) {
-            throw new IllegalArgumentException("department_id 对应的科室不存在，请核对编号");
+            throw new KnowledgeImportValidationException("department_id 对应的科室不存在，请核对编号");
         }
         if (doctorId != null && !mapper.doctorExists(doctorId)) {
-            throw new IllegalArgumentException("doctor_id 对应的医生不存在，请核对编号");
+            throw new KnowledgeImportValidationException("doctor_id 对应的医生不存在，请核对编号");
         }
     }
 

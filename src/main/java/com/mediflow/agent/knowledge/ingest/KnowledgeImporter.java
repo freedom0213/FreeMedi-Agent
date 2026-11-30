@@ -160,7 +160,7 @@ public final class KnowledgeImporter {
 
     private List<KnowledgeChunker.Piece> chunksForImport(KnowledgeMarkdownParser.ParsedDocument parsed) {
         var pieces = chunker.chunk(parsed.body());
-        if (pieces.isEmpty()) throw new IllegalArgumentException("Markdown 正文没有可切分的片段，请为章节添加正文");
+        if (pieces.isEmpty()) throw new KnowledgeImportValidationException("Markdown 正文没有可切分的片段，请为章节添加正文");
         return pieces;
     }
 }
