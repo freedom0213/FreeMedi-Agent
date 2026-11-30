@@ -15,6 +15,7 @@ const preview = ref<CatalogImportPreview>()
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const lastImport = ref<{ label: string; count: number }>()
 const templates = {
   DEPARTMENTS: { label: '科室', header: 'code,name', example: 'DEPT-X,示例科室' },
   DOCTORS: { label: '医生', header: 'code,name,departmentCode,title', example: 'DOC-X,示例医生,DEPT-X,主任医师' },
@@ -35,6 +36,9 @@ const readiness = useKnowledgeRead(signal => {
 const checks = computed(() => readiness.state.value === 'ready' ? readiness.data.value : undefined)
 const prepared = computed(() => !!checks.value?.departments && !!checks.value?.doctors && !!checks.value?.schedules)
 const active = computed(() => !!setup.data.value?.profile.activatedAt)
+const setupTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short',
+})
 
 watch(setup.data, value => {
   if (!value || rules.value) return
@@ -105,9 +109,11 @@ function review() {
 function commit() {
   const reviewed = preview.value
   if (!reviewed) return
+  const importKind = kind.value
   void action(async () => {
     preview.value = undefined
-    const count = await commitCatalogImport(kind.value, csv.value, reviewed.token)
+    const count = await commitCatalogImport(importKind, csv.value, reviewed.token)
+    lastImport.value = { label: templates[importKind].label, count }
     notice.value = `已导入 ${count} 条。`
     setup.reload()
   })
@@ -125,8 +131,8 @@ function activate() {
 </script>
 
 <template>
-  <h1 class="admin-page-title">首次启用</h1>
-  <section class="admin-panel" aria-label="医院首次启用">
+  <h1 class="admin-page-title">医院设置与预约开放</h1>
+  <section class="admin-panel" aria-label="医院设置与预约开放">
     <p v-if="setup.state.value === 'loading' && !rules" class="admin-empty" role="status">正在读取医院配置…</p>
     <div v-else-if="!rules" class="admin-empty" role="alert">医院配置加载失败。
       <button class="admin-button" type="button" @click="setup.reload">重试</button>
@@ -208,9 +214,33 @@ function activate() {
           <p v-if="!prepared" class="admin-muted">请先导入资料，或在基础数据管理中添加科室、医生与查号范围内的排班。</p>
         </template>
         <button :disabled="busy || !prepared || !profile.name || !profile.contact" class="admin-button admin-button--primary"
-          type="button" @click="activate">{{ active ? '保存并应用配置' : '确认启用' }}</button>
+          type="button" @click="activate">{{ active ? '保存并应用配置' : '开放预约' }}</button>
       </section>
     </template>
+  </section>
+  <section v-if="setup.data.value" class="admin-panel setup-activity" aria-labelledby="setup-activity-title">
+    <header class="admin-panel-toolbar"><h2 id="setup-activity-title">启用动态</h2></header>
+    <dl class="setup-activity-list">
+      <div>
+        <dt>系统初始化</dt>
+        <dd v-if="setup.data.value.profile.initializedAt">
+          已完成 · <time :datetime="setup.data.value.profile.initializedAt">{{ setupTime.format(new Date(setup.data.value.profile.initializedAt)) }}</time>
+        </dd>
+        <dd v-else>暂无完成记录</dd>
+      </div>
+      <div>
+        <dt>预约开放</dt>
+        <dd>{{ setup.data.value.required ? '待开放' : '已开放' }}</dd>
+      </div>
+      <div v-if="setup.data.value.profile.activatedAt">
+        <dt>最近应用配置</dt>
+        <dd><time :datetime="setup.data.value.profile.activatedAt">{{ setupTime.format(new Date(setup.data.value.profile.activatedAt)) }}</time></dd>
+      </div>
+      <div v-if="lastImport">
+        <dt>本次访问最近导入</dt>
+        <dd>{{ lastImport.label }} · 已导入 {{ lastImport.count }} 条</dd>
+      </div>
+    </dl>
   </section>
 </template>
 
@@ -218,4 +248,11 @@ function activate() {
 .setup-steps { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; }
 .admin-table-scroll { margin-top: 12px; }
 .admin-table-scroll > button { margin-top: 12px; }
+.setup-activity { margin-top: 16px; }
+.setup-activity-list { display: grid; gap: 12px; margin: 0; padding: 16px 18px; }
+.setup-activity-list > div { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: 12px; }
+.setup-activity-list dd { margin: 0; }
+@media (max-width: 480px) {
+  .setup-activity-list > div { grid-template-columns: 1fr; gap: 4px; }
+}
 </style>

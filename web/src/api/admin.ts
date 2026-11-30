@@ -6,6 +6,7 @@ export type AdminRole = 'SUPER_ADMIN' | 'SYSTEM_ADMIN' | 'SCHEDULER' | 'TRIAGE' 
 export interface AdminGrant { role: AdminRole; departmentId: number | null }
 interface AdminSession {
   adminId: string; displayName: string; grants?: AdminGrant[]; scheduleRules?: HospitalRules | null; mustChangePassword?: boolean
+  initializationRequired?: boolean; bookingPending?: boolean
 }
 export const adminRoleLabels: Record<AdminRole, string> = {
   SUPER_ADMIN: '超级管理员', SYSTEM_ADMIN: '系统管理员', SCHEDULER: '排班员',
@@ -210,7 +211,7 @@ export function canOpenAdmin(name: unknown) {
   if (name === 'admin-visit-review') return adminHas('VISIT_SUPERVISOR')
   if (name === 'admin-document' || (typeof name === 'string' && name.startsWith('admin-knowledge'))) return adminHas('KNOWLEDGE')
   return adminHas('SYSTEM_ADMIN') && ['admin-departments', 'admin-doctors', 'admin-model-config',
-    'admin-prompt-templates', 'admin-tool-registry', 'admin-staff', 'admin-setup'].includes(String(name))
+    'admin-prompt-templates', 'admin-tool-registry', 'admin-staff', 'admin-setup', 'admin-initialize'].includes(String(name))
 }
 const sessionChanges = new BroadcastChannel('freemedi-admin-session')
 sessionChanges.onmessage = () => {
@@ -467,7 +468,7 @@ export const saveArrangement = (number: string, outcome: ArrangementOutcome, not
 
 export interface HospitalRules { scheduleDays: number; patientDays: number; cancellationCutoff: string; checkInLead: number }
 export interface HospitalSetup {
-  profile: { name: string; contact: string; activatedAt: string | null }
+  profile: { name: string; contact: string; activatedAt: string | null; initializedAt?: string | null }
   rules: HospitalRules; defaults: HospitalRules; timezone: string; required: boolean
   checks: { departments: number; doctors: number; schedules: number }
 }
@@ -481,6 +482,14 @@ export const readSetupChecks = async (patientDays: number, signal: AbortSignal) 
   (await adminHttp.get<HospitalSetup['checks']>('/setup/checks', { params: { patientDays }, signal })).data
 export const activateHospitalSetup = (settings: HospitalRules & { name: string; contact: string }) =>
   writeAgentSettings<HospitalSetup>('put', '/setup/activate', settings)
+export interface HospitalInitialization {
+  name: string; contact: string; rules: HospitalRules; defaults: HospitalRules
+  required: boolean; schemaVersion: string | null
+}
+export const readHospitalInitialization = async (signal: AbortSignal) =>
+  (await adminHttp.get<HospitalInitialization>('/setup/initialize', { signal })).data
+export const saveHospitalInitialization = (settings: HospitalRules & { name: string; contact: string }, complete: boolean) =>
+  writeAgentSettings<void>('put', complete ? '/setup/initialize' : '/setup/initialize/draft', settings)
 export const previewCatalogImport = (kind: ImportKind, csv: string) =>
   writeAgentSettings<CatalogImportPreview>('post', '/setup/import/preview', { kind, csv })
 export const commitCatalogImport = (kind: ImportKind, csv: string, token: string) =>

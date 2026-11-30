@@ -17,6 +17,10 @@ public interface HospitalRulesMapper {
     @Options(flushCache = Options.FlushCachePolicy.TRUE)
     Optional<Boolean> bookingEnabled();
 
+    @Select("SELECT initial_setup_required AND initialized_at IS NULL FROM hospital_settings WHERE id=1")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    Optional<Boolean> initializationRequired();
+
     @Select("""
             SELECT hospital_name AS name, contact, NOT initial_setup_required AS demo,
                    NOT initial_setup_required OR activated_at IS NOT NULL AS booking_enabled

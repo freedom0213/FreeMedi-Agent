@@ -37,7 +37,7 @@ const calls = useKnowledgeRead(async signal => {
 const shortcuts = [
   ['admin-schedules', '查看负责科室排班'], ['admin-today-triage', '查看今日分诊'],
   ['admin-appointments', '核对预约和签到'], ['admin-visit-review', '复核就诊结果'],
-  ['admin-staff', '管理岗位账号'], ['admin-setup', '查看首次启用配置'],
+  ['admin-staff', '管理岗位账号'], ['admin-setup', '准备业务数据与预约开放'],
 ].filter(([name]) => canOpenAdmin(name))
 
 const sections = [pending, knowledge, visits, calls]
@@ -69,6 +69,13 @@ function refresh() {
     管理员会话已失效。<RouterLink class="admin-text-link" :to="{ name: 'admin-login' }">重新登录</RouterLink>
   </p>
   <p v-if="$route.query.denied" class="admin-form-error" role="alert">当前岗位没有访问该页面的权限。</p>
+  <section v-if="adminSession?.bookingPending && canOpenAdmin('admin-setup')" class="admin-panel workbench-pending" aria-labelledby="workbench-booking-setup">
+    <header class="admin-panel-toolbar"><h2 id="workbench-booking-setup">医院配置已完成，预约待开放</h2></header>
+    <div class="catalog-editor">
+      <p>准备科室、医生和排班后，检查查号范围，再开放患者预约。</p>
+      <RouterLink class="admin-button admin-button--primary" :to="{ name: 'admin-setup' }">准备业务数据</RouterLink>
+    </div>
+  </section>
   <section v-if="showPending" class="admin-panel workbench-pending" aria-labelledby="workbench-pending">
     <header class="admin-panel-toolbar"><h2 id="workbench-pending">停诊待办</h2></header>
     <p v-if="pending.state.value === 'loading'" class="admin-empty" role="status">正在读取停诊待办…</p>

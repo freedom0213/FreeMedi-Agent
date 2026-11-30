@@ -1542,6 +1542,40 @@ class MySqlAdminKnowledgeTest {
 
     @Test
     @Transactional
+    void hospitalInitializationCanBeResumedAndDoesNotOpenPatientBooking() throws Exception {
+        jdbc.update("""
+                UPDATE hospital_settings SET initial_setup_required=TRUE, initialized_at=NULL,
+                    activated_at=NULL, hospital_name='', contact='' WHERE id=1
+                """);
+        jdbc.update("UPDATE doctor_schedule SET status='CLOSED' WHERE status='OPEN'");
+        var admin = signIn(ADMIN_AUTH, ADMIN, ADMIN_PASSWORD, new MockHttpSession(), 204);
+        var token = csrf(ADMIN_AUTH, admin);
+        String base = "/api/v1/admin/setup";
+        var input = Map.of("name", "初始化验收医院", "contact", "0000-000000", "scheduleDays", 60,
+                "patientDays", 40, "cancellationCutoff", "21:00", "checkInLead", 15);
+        mvc.perform(get(ADMIN_AUTH + "/session").session(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.initializationRequired").value(true));
+        catalogPut(base + "/activate", admin, token, input).andExpect(status().isConflict());
+        catalogPost(base + "/import/preview", admin, token, Map.of("kind", "DEPARTMENTS", "csv", "code,name\nQA,科室"))
+                .andExpect(status().isConflict());
+
+        catalogPut(base + "/initialize/draft", admin, token, input).andExpect(status().isOk());
+        var resumed = signIn(ADMIN_AUTH, ADMIN, ADMIN_PASSWORD, new MockHttpSession(), 204);
+        mvc.perform(get(base + "/initialize").session(resumed)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.required").value(true)).andExpect(jsonPath("$.name").value("初始化验收医院"))
+                .andExpect(jsonPath("$.rules.patientDays").value(40)).andExpect(jsonPath("$.schemaVersion").isString());
+        catalogPut(base + "/initialize", resumed, csrf(ADMIN_AUTH, resumed), input).andExpect(status().isOk());
+        mvc.perform(get(ADMIN_AUTH + "/session").session(resumed)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.initializationRequired").value(false)).andExpect(jsonPath("$.bookingPending").value(true));
+        mvc.perform(get("/api/v1/hospital")).andExpect(status().isOk()).andExpect(jsonPath("$.bookingEnabled").value(false));
+        catalogPut(base + "/initialize/draft", admin, token, input).andExpect(status().isConflict());
+        catalogPost(base + "/import/preview", admin, token, Map.of("kind", "DEPARTMENTS", "csv", "code,name\nQA,科室"))
+                .andExpect(status().isOk());
+        catalogPut(base + "/activate", admin, token, input).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Transactional
     void hospitalSetupChecksTheProposedPatientWindowWithoutChangingRules() throws Exception {
         var admin = signIn(ADMIN_AUTH, ADMIN, ADMIN_PASSWORD, new MockHttpSession(), 204);
         var token = csrf(ADMIN_AUTH, admin);

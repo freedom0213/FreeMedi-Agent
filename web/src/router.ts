@@ -30,6 +30,7 @@ const router = createRouter({
         { path: '', name: 'admin-home', component: () => import('./admin/AdminHome.vue') },
         { path: 'staff', name: 'admin-staff', component: () => import('./admin/AdminStaff.vue') },
         { path: 'setup', name: 'admin-setup', component: () => import('./admin/HospitalSetup.vue') },
+        { path: 'initialize', name: 'admin-initialize', component: () => import('./admin/HospitalInitialization.vue') },
         { path: 'departments', name: 'admin-departments', component: () => import('./admin/CatalogDirectory.vue'), props: { kind: 'departments' } },
         { path: 'doctors', name: 'admin-doctors', component: () => import('./admin/CatalogDirectory.vue'), props: { kind: 'doctors' } },
         { path: 'schedules', name: 'admin-schedules', component: () => import('./admin/CatalogSchedules.vue') },
@@ -61,7 +62,10 @@ router.beforeEach(async (to) => {
     if (state === 'signed-in' && adminSession.value?.mustChangePassword && to.name !== 'admin-password') {
       return { name: 'admin-password' }
     }
-    if (to.name === 'admin-login' && state === 'signed-in') return { name: 'admin-home' }
+    if (state === 'signed-in' && (to.name === 'admin-login' || to.name === 'admin-home' || to.name === 'admin-setup')
+      && adminSession.value?.initializationRequired) return { name: 'admin-initialize' }
+    if (state === 'signed-in' && (to.name === 'admin-login'
+      || (to.name === 'admin-initialize' && !adminSession.value?.initializationRequired))) return { name: 'admin-home' }
     if (to.meta.requiresAdmin && state !== 'signed-in') {
       return { name: 'admin-login', query: { reason: state } }
     }

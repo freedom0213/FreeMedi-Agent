@@ -2,6 +2,8 @@ package com.mediflow.agent.controller.support;
 
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    private static final Logger logger = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, String>> responseStatus(ResponseStatusException exception) {
         return ResponseEntity.status(exception.getStatusCode()).body(Map.of("error",
@@ -29,8 +33,10 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({IllegalArgumentException.class, SecurityException.class})
     ResponseEntity<Map<String, String>> clientError(RuntimeException exception) {
-        HttpStatus status = exception instanceof SecurityException
-                ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST;
-        return ResponseEntity.status(status).body(Map.of("error", exception.getMessage()));
+        boolean forbidden = exception instanceof SecurityException;
+        HttpStatus status = forbidden ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST;
+        String message = forbidden ? "无权执行此操作。" : "请求参数无效";
+        logger.debug("Rejected request with HTTP status {}", status.value(), exception);
+        return ResponseEntity.status(status).body(Map.of("error", message));
     }
 }

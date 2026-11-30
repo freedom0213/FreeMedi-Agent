@@ -40,6 +40,10 @@ public class HospitalRules {
         return mapper.bookingEnabled().orElseThrow(() -> new EmptyResultDataAccessException(1));
     }
 
+    public boolean initializationRequired() {
+        return mapper.initializationRequired().orElseThrow(() -> new EmptyResultDataAccessException(1));
+    }
+
     public record PublicProfile(String name, String contact, boolean demo, boolean bookingEnabled) {}
 
     public PublicProfile publicProfile() {

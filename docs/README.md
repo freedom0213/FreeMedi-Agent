@@ -27,6 +27,7 @@ FreeMedi-Agent 是项目显示名称。Java 包 `com.mediflow.agent` 和 Maven �
 | [S4 验收](product/s4-visit-preparation.md) | 预约关联就诊准备、只读约束与身份隔离 | 复验普通挂号和 Agent 两种预约来源 |
 | [S5 验收](product/s5-booking-recovery.md) | 预约恢复、模型和工具限时、有限重试、任务追踪 | 复验超时、网络中断、刷新、原单核验与真实 DeepSeek 查号 |
 | [S6 验收和本地演示](product/s6-local-acceptance.md) | 真实依赖综合验收、资料维护、Windows 启动、求职演示流程 | 演示前按步骤准备近期号源、资料索引与测试账号 |
+| [医院首次启用指南](product/hospital-first-activation.md) | V18 每院独立部署、技术交接、系统初始化、基础数据录入和预约开放 | 新医院从空库启用或复验时按角色执行 |
 | [管理端院内资料](product/admin-knowledge-management.md) | 本地管理员登录、工作台、版本与片段查看、下架、草稿索引与发布 | 核对患者引用资格、下架影响和发布结果 |
 | [管理端 Agent 工具与模型配置](product/admin-tool-logs.md) | 按任务查看 Agent 追踪，核对工具参数和生效的模型设置 | 复验预约调用链、管理员权限和运行时设置 |
 | [前端浏览器回归](../web/e2e/README.md) | 两条预约路径、跨页返回、窄屏和失败恢复 | 修改前端后用模拟接口复验 |

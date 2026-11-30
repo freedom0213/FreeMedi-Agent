@@ -32,15 +32,18 @@ public class AdminSessionController {
     @GetMapping("/session")
     public AdminSession session(@AuthenticationPrincipal AdminAccount account) {
         if (account.mustChangePassword()) {
-            return new AdminSession(account.adminId(), account.displayName(), List.of(), null, true);
+            return new AdminSession(account.adminId(), account.displayName(), List.of(), null, true, false, false);
         }
         var permissions = access.permissions(account);
+        boolean managesSetup = permissions.has(AdminAccess.Role.SYSTEM_ADMIN);
         return new AdminSession(account.adminId(), account.displayName(), permissions.grants(),
-                permissions.has(AdminAccess.Role.SCHEDULER) ? rules.active() : null, false);
+                permissions.has(AdminAccess.Role.SCHEDULER) ? rules.active() : null, false,
+                managesSetup && rules.initializationRequired(), managesSetup && !rules.bookingEnabled());
     }
 
     public record AdminSession(String adminId, String displayName, List<AdminAccess.Grant> grants,
-                               HospitalRules.Rules scheduleRules, boolean mustChangePassword) {}
+                               HospitalRules.Rules scheduleRules, boolean mustChangePassword,
+                               boolean initializationRequired, boolean bookingPending) {}
 
     public record CsrfResponse(String headerName, String token, String adminId) {}
 }

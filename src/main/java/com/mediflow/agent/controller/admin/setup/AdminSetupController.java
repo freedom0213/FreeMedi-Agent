@@ -5,6 +5,7 @@ import com.mediflow.agent.security.config.AdminSecurityConfiguration.AdminAccoun
 import com.mediflow.agent.service.admin.setup.AdminSetupService;
 import com.mediflow.agent.service.admin.setup.AdminSetupService.Activation;
 import com.mediflow.agent.service.admin.setup.AdminSetupService.Checks;
+import com.mediflow.agent.service.admin.setup.AdminSetupService.Initialization;
 import com.mediflow.agent.service.admin.setup.AdminSetupService.Setup;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -39,6 +40,21 @@ public class AdminSetupController {
         return setup.read();
     }
 
+    @GetMapping("/initialize")
+    public Initialization initialization() {
+        return setup.initialization();
+    }
+
+    @PutMapping("/initialize/draft")
+    public void saveDraft(@Valid @RequestBody Activate input) {
+        setup.saveInitialization(activation(input), false);
+    }
+
+    @PutMapping("/initialize")
+    public void initialize(@Valid @RequestBody Activate input) {
+        setup.saveInitialization(activation(input), true);
+    }
+
     @GetMapping("/checks")
     public Checks previewChecks(@RequestParam @Min(1) @Max(90) int patientDays) {
         return setup.checks(patientDays);
@@ -46,8 +62,12 @@ public class AdminSetupController {
 
     @PutMapping("/activate")
     public Setup activate(@AuthenticationPrincipal AdminAccount operator, @Valid @RequestBody Activate input) {
-        return setup.activate(Long.parseLong(operator.adminId()), new Activation(input.name(), input.contact(),
-                input.scheduleDays(), input.patientDays(), input.cancellationCutoff(), input.checkInLead()));
+        return setup.activate(Long.parseLong(operator.adminId()), activation(input));
+    }
+
+    private static Activation activation(Activate input) {
+        return new Activation(input.name(), input.contact(), input.scheduleDays(), input.patientDays(),
+                input.cancellationCutoff(), input.checkInLead());
     }
 
     @PostMapping("/import/preview")
