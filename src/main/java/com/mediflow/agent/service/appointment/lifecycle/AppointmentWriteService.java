@@ -1,18 +1,22 @@
 package com.mediflow.agent.service.appointment.lifecycle;
 
 import com.mediflow.agent.mapper.appointment.AppointmentLockMapper;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.BookingAudit;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.BookingRow;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.PlanRow;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.Replacement;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.RescheduleAudit;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.SlotPath;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.VisitSlot;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper.VisitTarget;
 import com.mediflow.agent.service.appointment.policy.HospitalRules;
 import com.mediflow.agent.service.appointment.query.SlotQueryService;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-
-import javax.sql.DataSource;
 
 import com.mediflow.agent.agent.booking.PlanStatus;
 
@@ -20,7 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -134,7 +138,7 @@ public final class AppointmentWriteService {
         }
     }
 
-    private final JdbcTemplate jdbc;
+    private final AppointmentWriteMapper mapper;
     private final AppointmentLockMapper locks;
     private final Clock clock;
     private final HospitalRules rules;
@@ -145,11 +149,11 @@ public final class AppointmentWriteService {
      */
     private final TransactionTemplate failureAuditTransactions;
 
-    public AppointmentWriteService(DataSource dataSource, PlatformTransactionManager transactionManager, Clock clock,
+    public AppointmentWriteService(AppointmentWriteMapper mapper, PlatformTransactionManager transactionManager, Clock clock,
                                    HospitalRules rules, AppointmentLockMapper locks) {
         this.clock = clock;
         this.rules = rules;
-        this.jdbc = new JdbcTemplate(dataSource);
+        this.mapper = mapper;
         this.locks = locks;
         this.transactions = new TransactionTemplate(transactionManager);
         this.failureAuditTransactions = new TransactionTemplate(transactionManager);
@@ -204,64 +208,47 @@ public final class AppointmentWriteService {
                 return LifecycleResult.refused("CHECK_IN_UNAVAILABLE", "当前预约无法签到，请核对预约和排班状态。");
             }
             var rule = rules.active();
-            if (now.isBefore(rule.checkInFrom(slot.start())) || !now.isBefore(slot.end())) {
+            if (now.isBefore(rule.checkInFrom(slot.startAt())) || !now.isBefore(slot.endAt())) {
                 return LifecycleResult.refused("CHECK_IN_OUTSIDE_WINDOW", "签到时间为预约开始前 " +
                         rule.checkInLead() + " 分钟至预约时段结束前。");
             }
-            jdbc.update("UPDATE appointment SET status = 'CHECKED_IN', checked_in_at = ? WHERE id = ?",
-                    Timestamp.from(now), target.id());
+            mapper.checkIn(target.id(), now);
         } else {
             if ("CANCELLED".equals(status)) return LifecycleResult.accepted("此预约已取消。");
             if (!"BOOKED".equals(status)) {
                 return LifecycleResult.refused("CANCEL_UNAVAILABLE", "当前预约无法线上取消，请联系分诊台。");
             }
-            if (!now.isBefore(rules.active().cancelBefore(slot.date()))) {
+            if (!now.isBefore(rules.active().cancelBefore(slot.scheduleDate()))) {
                 return LifecycleResult.refused("CANCEL_CUTOFF_PASSED", "已过线上取消时间，请联系分诊台。");
             }
-            jdbc.update("UPDATE appointment SET status = 'CANCELLED', cancelled_at = ? WHERE id = ?",
-                    Timestamp.from(now), target.id());
+            mapper.cancel(target.id(), now);
             releaseVacantSlot(target.slotId(), slot, clinicOpen, now);
         }
-        jdbc.update("""
-                INSERT INTO operation_audit_log(operation_no, patient_id, operator_type, operator_id,
-                    operation_type, target_type, target_id, result_status)
-                VALUES (?, ?, ?, ?, ?, 'APPOINTMENT', ?, 'SUCCEEDED')
-                """, "AUD-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(), target.patientId(),
-                checkIn ? "ADMIN" : "PATIENT", actor, checkIn ? "APPOINTMENT_CHECK_IN" : "APPOINTMENT_CANCEL", target.id());
+        mapper.insertVisitAudit("AUD-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(),
+                target.patientId(), checkIn ? "ADMIN" : "PATIENT", actor,
+                checkIn ? "APPOINTMENT_CHECK_IN" : "APPOINTMENT_CANCEL", target.id());
         return LifecycleResult.accepted(checkIn ? "签到成功。" : "预约已取消。");
     }
 
     private VisitTarget findVisit(String number, Long patientId) {
-        String select = "SELECT id, patient_id, slot_id, booked_via FROM appointment WHERE appointment_no = ?";
-        return jdbc.query(select + (patientId == null ? "" : " AND patient_id = ?"),
-                (row, index) -> new VisitTarget(row.getLong("id"), row.getLong("patient_id"), row.getLong("slot_id"),
-                        row.getString("booked_via")),
-                patientId == null ? new Object[]{number} : new Object[]{number, patientId}).stream().findFirst().orElse(null);
+        return mapper.findVisit(number, patientId).orElse(null);
     }
 
     private VisitSlot lockVisitSlot(long slotId) {
-        return jdbc.queryForObject("""
-                SELECT s.status, s.start_at, s.end_at, ds.schedule_date FROM appointment_slot s
-                JOIN doctor_schedule ds ON ds.id = s.schedule_id WHERE s.id = ? FOR UPDATE
-                """, (row, index) -> new VisitSlot(row.getString("status"), row.getTimestamp("start_at").toInstant(),
-                row.getTimestamp("end_at").toInstant(), row.getObject("schedule_date", LocalDate.class)), slotId);
+        return mapper.lockVisitSlot(slotId).orElseThrow(() -> new EmptyResultDataAccessException(1));
     }
 
     private String lockVisitStatus(long appointmentId) {
-        return jdbc.queryForObject("SELECT status FROM appointment WHERE id = ? FOR UPDATE", String.class, appointmentId);
+        var status = locks.lockAppointmentStatus(appointmentId);
+        if (status == null) throw new EmptyResultDataAccessException(1);
+        return status;
     }
 
     private void releaseVacantSlot(long slotId, VisitSlot slot, boolean clinicOpen, Instant now) {
-        if ("RESERVED".equals(slot.status()) && jdbc.queryForList("""
-                SELECT id FROM appointment WHERE slot_id = ? AND status IN ('BOOKED', 'CHECKED_IN', 'VISITED') FOR UPDATE
-                """, Long.class, slotId).isEmpty()) {
-            jdbc.update("UPDATE appointment_slot SET status = ?, version = version + 1 WHERE id = ?",
-                    clinicOpen && now.isBefore(slot.start()) ? "AVAILABLE" : "CLOSED", slotId);
+        if ("RESERVED".equals(slot.status()) && mapper.lockActiveVisits(slotId).isEmpty()) {
+            mapper.releaseSlot(slotId, clinicOpen && now.isBefore(slot.startAt()) ? "AVAILABLE" : "CLOSED");
         }
     }
-
-    private record VisitTarget(long id, long patientId, long slotId, String bookedVia) {}
-    private record VisitSlot(String status, Instant start, Instant end, LocalDate date) {}
 
     public BookingResult reschedule(RescheduleCommand command) {
         try {
@@ -307,50 +294,38 @@ public final class AppointmentWriteService {
                 ? lockVisitSlot(command.slotId()) : null;
         String status = lockVisitStatus(original.id());
         Instant now = clock.instant();
-        if (!"BOOKED".equals(status) || !"RESERVED".equals(oldSlot.status()) || !now.isBefore(oldSlot.end())) {
+        if (!"BOOKED".equals(status) || !"RESERVED".equals(oldSlot.status()) || !now.isBefore(oldSlot.endAt())) {
             return rejectReschedule(command, original.id(), "ORIGINAL_UNAVAILABLE");
         }
-        if (!now.isBefore(rules.active().cancelBefore(oldSlot.date()))) {
+        if (!now.isBefore(rules.active().cancelBefore(oldSlot.scheduleDate()))) {
             return rejectReschedule(command, original.id(), "RESCHEDULE_CUTOFF_PASSED");
         }
         if (command.slotId() == original.slotId()) return rejectReschedule(command, original.id(), "SAME_SLOT");
         if (newPath != null && !sameDoctor) return rejectReschedule(command, original.id(), "DIFFERENT_DOCTOR");
         var today = SlotQueryService.hospitalDate(now);
         if (newSlot == null || !"ACTIVE".equals(department) || !"ACTIVE".equals(doctor)
-                || newSlot.date().isBefore(today) || newSlot.date().isAfter(rules.active().patientEnd(today))
-                || !now.isBefore(newSlot.start())) {
+                || newSlot.scheduleDate().isBefore(today) || newSlot.scheduleDate().isAfter(rules.active().patientEnd(today))
+                || !now.isBefore(newSlot.startAt())) {
             return rejectReschedule(command, original.id(), "SLOT_NOT_FOUND");
         }
         if (!reserveSlot(command.slotId())) return rejectReschedule(command, original.id(), "SLOT_UNAVAILABLE");
 
         String replacement = newAppointmentNumber();
-        jdbc.update("""
-                INSERT INTO appointment(appointment_no, patient_id, department_id, doctor_id, slot_id,
-                                        booked_via, status, idempotency_key, confirmed_version, booked_at, rescheduled_from_id)
-                VALUES (?, ?, ?, ?, ?, ?, 'BOOKED', ?, 0, ?, ?)
-                """, replacement, command.patientId(), oldPath.departmentId(), oldPath.doctorId(),
-                command.slotId(), original.bookedVia(), "RESCHEDULE-" + UUID.randomUUID(), Timestamp.from(now), original.id());
-        jdbc.update("UPDATE appointment SET status = 'RESCHEDULED' WHERE id = ?", original.id());
+        mapper.insertReplacement(new Replacement(replacement, command.patientId(), oldPath.departmentId(), oldPath.doctorId(),
+                command.slotId(), original.bookedVia(), "RESCHEDULE-" + UUID.randomUUID(), now, original.id()));
+        mapper.markRescheduled(original.id());
         releaseVacantSlot(original.slotId(), oldSlot, "OPEN".equals(oldSchedule), now);
         auditReschedule(command, original.id(), "SUCCEEDED", null, command.idempotencyKey());
         return new BookingResult(BookingResult.Outcome.CREATED, replacement, null, "改约成功。");
     }
 
     private Optional<BookingResult> recordedReschedule(RescheduleCommand command, long originalId) {
-        return jdbc.query("""
-                SELECT audit.target_id = ? AND audit.request_digest = SHA2(CONCAT(?, ':', ?), 256) AS matches_request,
-                       audit.result_code, replacement.appointment_no
-                FROM operation_audit_log audit
-                LEFT JOIN appointment replacement ON replacement.rescheduled_from_id = audit.target_id
-                WHERE audit.patient_id = ? AND audit.operation_type = 'APPOINTMENT_RESCHEDULE'
-                  AND audit.idempotency_key = ?
-                ORDER BY audit.id LIMIT 1
-                """, (row, index) -> {
-                    if (!row.getBoolean("matches_request")) return keyConflict();
-                    String code = row.getString("result_code");
-                    return code != null ? rescheduleRejection(code)
-                            : new BookingResult(BookingResult.Outcome.EXISTING, row.getString("appointment_no"), null, "已核验这次改约。");
-                }, originalId, originalId, command.slotId(), command.patientId(), command.idempotencyKey()).stream().findFirst();
+        return mapper.recordedReschedule(originalId, command.slotId(), command.patientId(), command.idempotencyKey())
+                .map(row -> {
+                    if (!Boolean.TRUE.equals(row.matchesRequest())) return keyConflict();
+                    return row.resultCode() != null ? rescheduleRejection(row.resultCode())
+                            : new BookingResult(BookingResult.Outcome.EXISTING, row.appointmentNo(), null, "已核验这次改约。");
+                });
     }
 
     private BookingResult rejectReschedule(RescheduleCommand command, long originalId, String code) {
@@ -371,21 +346,15 @@ public final class AppointmentWriteService {
     }
 
     private void auditReschedule(RescheduleCommand command, long originalId, String result, String code, String key) {
-        jdbc.update("""
-                INSERT INTO operation_audit_log(operation_no, patient_id, operator_type, operator_id, operation_type,
-                                                target_type, target_id, idempotency_key, result_status, result_code, request_digest)
-                VALUES (?, ?, 'PATIENT', ?, 'APPOINTMENT_RESCHEDULE', 'APPOINTMENT', ?, ?, ?, ?, SHA2(CONCAT(?, ':', ?), 256))
-                """, UUID.randomUUID().toString(), command.patientId(), command.patientId(), originalId, key,
-                result, code, originalId, command.slotId());
+        mapper.insertRescheduleAudit(new RescheduleAudit(UUID.randomUUID().toString(), command.patientId(),
+                originalId, command.slotId(), key, result, code));
     }
 
     public VerificationResult verify(String appointmentNo, long patientId) {
         if (appointmentNo == null || appointmentNo.isBlank() || patientId <= 0) {
             return new VerificationResult(false, "预约核验参数无效", null);
         }
-        String status = jdbc.queryForList("""
-                SELECT status FROM appointment WHERE appointment_no = ? AND patient_id = ?
-                """, String.class, appointmentNo, patientId).stream().findFirst().orElse(null);
+        String status = mapper.verify(appointmentNo, patientId);
         if (status == null) return new VerificationResult(false, "未找到预约记录", null);
         if ("CANCELLED".equals(status)) return new VerificationResult(false, "原预约已取消。", "APPOINTMENT_CANCELLED");
         if ("RESCHEDULED".equals(status)) {
@@ -401,45 +370,27 @@ public final class AppointmentWriteService {
 
     /** Reads the outcome of the exact original intent. This path never reserves or audits a new attempt. */
     public Optional<BookingResult> lookup(BookingCommand command) {
-        var original = jdbc.query("""
-                SELECT a.appointment_no, a.booked_via, a.slot_id, p.plan_no, a.confirmed_version, a.status
-                FROM appointment a LEFT JOIN agent_plan p ON p.id = a.plan_id
-                WHERE a.patient_id = ? AND a.idempotency_key = ?
-                """, (row, index) -> new IntentRow(row.getString("appointment_no"),
-                row.getString("booked_via"), row.getLong("slot_id"), row.getString("plan_no"),
-                row.getInt("confirmed_version"), null, row.getString("status")), command.actor().userId(), command.idempotencyKey());
-        if (!original.isEmpty()) {
-            IntentRow row = original.get(0);
-            return Optional.of(row.matches(command) ? BookingResult.replay(row.appointmentNo(), row.status()) : keyConflict());
+        var original = mapper.lookup(command.actor().userId(), command.idempotencyKey());
+        if (original.isPresent()) {
+            var row = original.get();
+            return Optional.of(matchesIntent(command, row.source(), row.slotId(), row.planNo(), row.version())
+                    ? BookingResult.replay(row.appointmentNo(), row.status()) : keyConflict());
         }
         return Optional.ofNullable(recordedRejection(command));
     }
 
     /** Older Agent checkpoints may lack the key. Only an appointment attached to that exact plan qualifies. */
     public Optional<BookingResult> lookupPlan(long patientId, PlanClaim plan) {
-        var rows = jdbc.query("""
-                SELECT a.appointment_no, a.status FROM appointment a JOIN agent_plan p ON p.id = a.plan_id
-                WHERE a.patient_id = ? AND a.booked_via = 'AGENT' AND p.plan_no = ?
-                  AND a.confirmed_version = ? AND p.version = ?
-                LIMIT 2
-                """, (row, index) -> BookingResult.replay(row.getString("appointment_no"), row.getString("status")),
-                patientId, plan.planNo(), plan.version(), plan.version());
-        return rows.size() == 1 ? Optional.of(rows.get(0)) : Optional.empty();
+        var rows = mapper.lookupPlan(patientId, plan.planNo(), plan.version());
+        return rows.size() == 1 ? Optional.of(BookingResult.replay(rows.get(0).appointmentNo(), rows.get(0).status()))
+                : Optional.empty();
     }
 
     private BookingResult recordedRejection(BookingCommand command) {
-        return jdbc.query("""
-                SELECT audit.target_id, audit.result_code, p.plan_no, p.version
-                FROM operation_audit_log audit LEFT JOIN agent_plan p ON p.id = audit.plan_id
-                WHERE audit.patient_id = ? AND audit.idempotency_key = ?
-                  AND audit.operation_type = 'APPOINTMENT_CREATE' AND audit.result_status = 'REJECTED'
-                  AND audit.result_code NOT IN ('IDEMPOTENCY_CONFLICT', 'PLAN_NOT_FOUND')
-                ORDER BY audit.id LIMIT 1
-                """, (row, index) -> new IntentRow(null, row.getString("plan_no") == null ? "PORTAL" : "AGENT",
-                row.getLong("target_id"), row.getString("plan_no"), row.getInt("version"),
-                row.getString("result_code"), null), command.actor().userId(), command.idempotencyKey()).stream()
-                .findFirst().map(row -> row.matches(command)
-                        ? BookingResult.failure(row.code(), "原预约未提交：" + rejectionMessage(row.code()))
+        return mapper.recordedRejection(command.actor().userId(), command.idempotencyKey())
+                .map(row -> matchesIntent(command, row.planNo() == null ? "PORTAL" : "AGENT",
+                                row.slotId(), row.planNo(), row.version())
+                        ? BookingResult.failure(row.resultCode(), "原预约未提交：" + rejectionMessage(row.resultCode()))
                         : keyConflict()).orElse(null);
     }
 
@@ -456,12 +407,10 @@ public final class AppointmentWriteService {
         };
     }
 
-    private record IntentRow(String appointmentNo, String source, long slotId, String planNo, int version, String code, String status) {
-        boolean matches(BookingCommand command) {
-            return source.equals(command.source().name()) && (command.plan() == null
-                    ? Objects.equals(slotId, command.slotId())
-                    : command.plan().planNo().equals(planNo) && command.plan().version() == version);
-        }
+    private static boolean matchesIntent(BookingCommand command, String source, long slotId, String planNo, int version) {
+        return source.equals(command.source().name()) && (command.plan() == null
+                ? Objects.equals(slotId, command.slotId())
+                : command.plan().planNo().equals(planNo) && command.plan().version() == version);
     }
 
     private BookingResult bookInTransaction(BookingCommand command) {
@@ -527,27 +476,18 @@ public final class AppointmentWriteService {
         }
 
         String appointmentNo = newAppointmentNumber();
-        jdbc.update("""
-                INSERT INTO appointment(appointment_no, patient_id, department_id, doctor_id, slot_id,
-                                       plan_id, booked_via, status, idempotency_key, confirmed_version, booked_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, UTC_TIMESTAMP(3))
-                """, appointmentNo, command.actor().userId(), slot.departmentId(), slot.doctorId(),
-                slot.id(), planRowId, command.source().name(), command.idempotencyKey(), confirmedVersion);
-        Long appointmentId = jdbc.queryForObject(
-                "SELECT id FROM appointment WHERE appointment_no = ?", Long.class, appointmentNo);
+        mapper.insertBooking(new BookingRow(appointmentNo, command.actor().userId(), slot.departmentId(), slot.doctorId(),
+                slot.id(), planRowId, command.source().name(), command.idempotencyKey(), confirmedVersion));
+        long appointmentId = mapper.appointmentId(appointmentNo).orElseThrow(() -> new EmptyResultDataAccessException(1));
         if (planRowId != null) {
-            jdbc.update("UPDATE agent_plan SET status = 'EXECUTED' WHERE id = ? AND status = 'CONFIRMED'",
-                    planRowId);
+            mapper.markPlanExecuted(planRowId);
         }
         insertAudit(command, "SUCCEEDED", null, "APPOINTMENT", appointmentId, planRowId);
         return BookingResult.created(appointmentNo);
     }
 
     private boolean reserveSlot(long slotId) {
-        return jdbc.update("""
-                UPDATE appointment_slot SET status = 'RESERVED', version = version + 1
-                WHERE id = ? AND status = 'AVAILABLE'
-                """, slotId) == 1;
+        return mapper.reserveSlot(slotId) == 1;
     }
 
     private static String newAppointmentNumber() {
@@ -560,14 +500,9 @@ public final class AppointmentWriteService {
      */
     private void insertAudit(BookingCommand command, String resultStatus, String resultCode,
                              String targetType, Long targetId, Long planRowId) {
-        jdbc.update("""
-                INSERT INTO operation_audit_log(operation_no, patient_id, operator_type, operator_id,
-                                                operation_type, target_type, target_id, plan_id,
-                                                idempotency_key, result_status, result_code)
-                VALUES (?, ?, ?, ?, 'APPOINTMENT_CREATE', ?, ?, ?, ?, ?, ?)
-                """, "AUD-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(),
-                command.actor().userId(), command.actor().type(), command.actor().userId(),
-                targetType, targetId, planRowId, command.idempotencyKey(), resultStatus, resultCode);
+        mapper.insertBookingAudit(new BookingAudit("AUD-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(),
+                command.actor().userId(), command.actor().type(), targetType, targetId, planRowId,
+                command.idempotencyKey(), resultStatus, resultCode));
     }
 
     /**
@@ -613,20 +548,10 @@ public final class AppointmentWriteService {
      * so reusing a key for a different target is reported instead of silently returning the first one.
      */
     private BookingResult findExisting(BookingCommand command, Long planRowId, Long slotId) {
-        List<ExistingRow> existing = jdbc.query("""
-                SELECT appointment_no, plan_id, slot_id, booked_via, status
-                FROM appointment
-                WHERE patient_id = ? AND idempotency_key = ?
-                """, (result, rowNum) -> new ExistingRow(
-                result.getString("appointment_no"), result.getLong("plan_id"), result.getLong("slot_id"),
-                result.getString("booked_via"), result.getString("status")),
-                command.actor().userId(), command.idempotencyKey());
-        if (existing.isEmpty()) {
-            return null;
-        }
-        ExistingRow row = existing.get(0);
+        var row = mapper.findExisting(command.actor().userId(), command.idempotencyKey()).orElse(null);
+        if (row == null) return null;
         if (!command.source().name().equals(row.source())) return keyConflict();
-        if (planRowId != null && row.planId() != planRowId) {
+        if (planRowId != null && !Objects.equals(row.planId(), planRowId)) {
             return reject(command, "IDEMPOTENCY_CONFLICT", "幂等键已用于其他预约方案", planRowId, null);
         }
         if (planRowId == null && slotId != null && row.slotId() != slotId) {
@@ -636,17 +561,7 @@ public final class AppointmentWriteService {
     }
 
     private PlanRow findPlanForUpdate(BookingCommand command) {
-        return jdbc.query("""
-                SELECT id, patient_id, department_id, doctor_id, slot_id, version, status, expires_at
-                FROM agent_plan
-                WHERE plan_no = ? AND patient_id = ? AND version = ?
-                FOR UPDATE
-                """, (result, rowNum) -> new PlanRow(
-                result.getLong("id"), result.getLong("patient_id"), result.getLong("department_id"),
-                result.getLong("doctor_id"), result.getLong("slot_id"), result.getInt("version"),
-                result.getString("status"), result.getTimestamp("expires_at").toInstant()),
-                command.plan().planNo(), command.actor().userId(), command.plan().version())
-                .stream().findFirst().orElse(null);
+        return mapper.lockPlan(command.plan().planNo(), command.actor().userId(), command.plan().version()).orElse(null);
     }
 
     private SlotRow findSlotForUpdate(Long slotId) {
@@ -661,38 +576,17 @@ public final class AppointmentWriteService {
                 || !"OPEN".equals(locks.lockSchedule(path.doctorId(), path.scheduleId()))) {
             return null;
         }
-        return jdbc.query("""
-                SELECT id, status
-                FROM appointment_slot
-                WHERE id = ? AND schedule_id = ? AND start_at > UTC_TIMESTAMP(3)
-                  AND EXISTS (SELECT 1 FROM doctor_schedule ds WHERE ds.id=appointment_slot.schedule_id AND ds.schedule_date<=?)
-                FOR UPDATE
-                """, (result, rowNum) -> new SlotRow(
-                result.getLong("id"), result.getString("status"), path.doctorId(), path.departmentId()), slotId, path.scheduleId(),
-                rules.active().patientEnd(SlotQueryService.hospitalDate(clock.instant())))
-                .stream().findFirst().orElse(null);
+        return mapper.lockBookableSlot(slotId, path.scheduleId(),
+                        rules.active().patientEnd(SlotQueryService.hospitalDate(clock.instant())))
+                .map(row -> new SlotRow(row.id(), row.status(), path.doctorId(), path.departmentId())).orElse(null);
     }
 
     private SlotPath findSlotPath(long slotId) {
-        return jdbc.query("""
-                SELECT ds.id AS schedule_id, ds.doctor_id, d.department_id
-                FROM appointment_slot s
-                JOIN doctor_schedule ds ON ds.id = s.schedule_id
-                JOIN doctor d ON d.id = ds.doctor_id
-                WHERE s.id = ?
-                """, (row, index) -> new SlotPath(row.getLong("schedule_id"), row.getLong("doctor_id"),
-                row.getLong("department_id")), slotId).stream().findFirst().orElse(null);
-    }
-
-    private record PlanRow(long id, long patientId, long departmentId, long doctorId, long slotId,
-                           int version, String status, Instant expiresAt) {
+        return mapper.findSlotPath(slotId).orElse(null);
     }
 
     private record SlotRow(long id, String status, long doctorId, long departmentId) {
     }
 
-    private record SlotPath(long scheduleId, long doctorId, long departmentId) {}
 
-    private record ExistingRow(String appointmentNo, long planId, long slotId, String source, String status) {
-    }
 }

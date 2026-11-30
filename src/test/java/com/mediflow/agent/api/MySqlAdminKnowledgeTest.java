@@ -1,6 +1,7 @@
 package com.mediflow.agent.api;
 
 import com.mediflow.agent.mapper.appointment.AppointmentLockMapper;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper;
 import com.mediflow.agent.mapper.appointment.AppointmentQueryMapper;
 import com.mediflow.agent.service.appointment.policy.HospitalRules;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -91,6 +92,7 @@ class MySqlAdminKnowledgeTest {
 
     @Autowired AppointmentQueryMapper appointmentQueryMapper;
     @Autowired AppointmentLockMapper appointmentLockMapper;
+    @Autowired AppointmentWriteMapper appointmentWriteMapper;
     @Autowired HospitalRules directoryHospitalRules;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -1411,7 +1413,7 @@ class MySqlAdminKnowledgeTest {
         long adminId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = ?", Long.class, ADMIN);
         var transactions = beanFactory.getBean(org.springframework.transaction.PlatformTransactionManager.class);
         for (var outside : java.util.List.of(start.minusSeconds(1801), start.plusSeconds(900))) {
-            var writer = new AppointmentWriteService(jdbc.getDataSource(), transactions,
+            var writer = new AppointmentWriteService(appointmentWriteMapper, transactions,
                     java.time.Clock.fixed(outside, java.time.ZoneOffset.UTC), directoryHospitalRules, appointmentLockMapper);
             assertThat(writer.checkIn(number, adminId).code()).isEqualTo("CHECK_IN_OUTSIDE_WINDOW");
         }

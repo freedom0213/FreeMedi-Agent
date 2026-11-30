@@ -47,6 +47,29 @@ public interface AdminCatalogQueryMapper {
     @Options(flushCache = Options.FlushCachePolicy.TRUE)
     Optional<Long> departmentForSchedule(@Param("id") long id);
 
+    @Select("SELECT id, name, status FROM department WHERE code = #{code}")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    Optional<ImportDepartmentRow> importDepartment(@Param("code") String code);
+
+    @Select("""
+            SELECT d.id, d.department_id, d.name, d.title, IF(dp.status='ACTIVE',d.status,'DISABLED') AS status
+            FROM doctor d JOIN department dp ON dp.id=d.department_id
+            WHERE d.code=#{code} OR (d.code IS NULL AND CONCAT('D-',d.id)=#{code})
+            LIMIT 2
+            """)
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    List<ImportDoctorRow> importDoctors(@Param("code") String code);
+
+    @Select("""
+            SELECT s.slot_no AS number, s.start_at, s.end_at, sc.status
+            FROM doctor_schedule sc LEFT JOIN appointment_slot s ON s.schedule_id=sc.id
+            WHERE sc.doctor_id=#{doctorId} AND sc.schedule_date=#{date} AND sc.clinic_period=#{period}
+            ORDER BY s.slot_no
+            """)
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    List<ImportSlotRow> importSlots(@Param("doctorId") long doctorId, @Param("date") LocalDate date,
+                                   @Param("period") String period);
+
     record ScheduleFilters(Long departmentId, Long doctorId, LocalDate date, LocalDate from, LocalDate to, String status) {}
     record CatalogOptionRow(long id, String name, String status) {}
     record DepartmentRow(long id, String code, String name, String description, String status) {}
@@ -56,4 +79,7 @@ public interface AdminCatalogQueryMapper {
                            LocalDate scheduleDate, String clinicPeriod, String status, int slots, int remaining, int booked,
                            boolean interrupted) {}
     record SlotRow(int number, Instant startAt, Instant endAt, String status) {}
+    record ImportDepartmentRow(long id, String name, String status) {}
+    record ImportDoctorRow(long id, long departmentId, String name, String title, String status) {}
+    record ImportSlotRow(Integer number, Instant startAt, Instant endAt, String status) {}
 }

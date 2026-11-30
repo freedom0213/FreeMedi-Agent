@@ -1,7 +1,8 @@
 package com.mediflow.agent.service.appointment.policy;
 
+import com.mediflow.agent.mapper.appointment.HospitalRulesMapper;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -26,27 +27,23 @@ public class HospitalRules {
         public Instant checkInFrom(Instant start) { return start.minus(checkInLead, ChronoUnit.MINUTES); }
     }
 
-    private final JdbcTemplate jdbc;
+    private final HospitalRulesMapper mapper;
 
-    public HospitalRules(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public HospitalRules(HospitalRulesMapper mapper) { this.mapper = mapper; }
 
     public Rules active() {
-        return jdbc.queryForObject("""
-                SELECT schedule_days, patient_days, cancellation_cutoff, check_in_lead FROM hospital_settings WHERE id=1
-                """, (row, i) -> new Rules(row.getInt(1), row.getInt(2), row.getTime(3).toLocalTime(), row.getInt(4)));
+        var row = mapper.active().orElseThrow(() -> new EmptyResultDataAccessException(1));
+        return new Rules(row.scheduleDays(), row.patientDays(), row.cancellationCutoff(), row.checkInLead());
     }
 
     public boolean bookingEnabled() {
-        return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT NOT initial_setup_required OR activated_at IS NOT NULL FROM hospital_settings WHERE id=1", Boolean.class));
+        return mapper.bookingEnabled().orElseThrow(() -> new EmptyResultDataAccessException(1));
     }
 
     public record PublicProfile(String name, String contact, boolean demo, boolean bookingEnabled) {}
 
     public PublicProfile publicProfile() {
-        return jdbc.queryForObject("""
-                SELECT hospital_name,contact,NOT initial_setup_required,NOT initial_setup_required OR activated_at IS NOT NULL
-                FROM hospital_settings WHERE id=1
-                """, (row, i) -> new PublicProfile(row.getString(1), row.getString(2), row.getBoolean(3), row.getBoolean(4)));
+        var row = mapper.publicProfile().orElseThrow(() -> new EmptyResultDataAccessException(1));
+        return new PublicProfile(row.name(), row.contact(), row.demo(), row.bookingEnabled());
     }
 }

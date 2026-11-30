@@ -11,6 +11,10 @@ import java.util.List;
 @Mapper
 public interface AppointmentLockMapper {
     @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("SELECT status FROM appointment WHERE id = #{id} FOR UPDATE")
+    String lockAppointmentStatus(@Param("id") long id);
+
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
     @Select("SELECT id FROM sys_user WHERE id = #{patientId} FOR UPDATE")
     List<Long> lockPatient(@Param("patientId") long patientId);
 

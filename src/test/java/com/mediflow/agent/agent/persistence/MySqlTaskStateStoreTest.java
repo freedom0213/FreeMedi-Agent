@@ -1,5 +1,6 @@
 package com.mediflow.agent.agent.persistence;
 
+import com.mediflow.agent.mapper.guide.TaskPersistenceMapper;
 import com.mediflow.agent.agent.booking.AppointmentApplicationService;
 import com.mediflow.agent.agent.booking.AppointmentExecutionResult;
 import com.mediflow.agent.agent.booking.AppointmentPlan;
@@ -70,6 +71,7 @@ import com.mediflow.agent.service.appointment.query.MySqlHospitalDirectory;
 import com.mediflow.agent.agent.tool.MySqlReadToolExecutor;
 import com.mediflow.agent.service.appointment.query.SlotCriteria;
 import com.mediflow.agent.mapper.appointment.AppointmentLockMapper;
+import com.mediflow.agent.mapper.appointment.AppointmentWriteMapper;
 import com.mediflow.agent.service.appointment.policy.HospitalRules;
 import com.mediflow.agent.service.appointment.query.SlotQueryService;
 import com.mediflow.agent.service.appointment.query.SlotSearch;
@@ -116,6 +118,7 @@ class MySqlTaskStateStoreTest {
     @Autowired ObjectMapper json;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired AppointmentLockMapper appointmentLocks;
+    @Autowired AppointmentWriteMapper appointmentWrites;
     @Autowired HospitalRules hospitalRules;
     @Autowired JdbcTemplate jdbc;
     @Autowired Flyway flyway;
@@ -260,12 +263,12 @@ class MySqlTaskStateStoreTest {
         var booked = appointmentWriteService.book(AppointmentWriteService.BookingCommand.forSlot(
                 new AppointmentWriteService.Actor(patientId, "PATIENT"), "cutoff-fixture", slotId));
         var deadline = FIXTURE_DATE.minusDays(1).atTime(23, 0).atZone(ZoneId.of("Asia/Shanghai")).toInstant();
-        var atDeadline = new AppointmentWriteService(jdbc.getDataSource(), transactionManager,
+        var atDeadline = new AppointmentWriteService(appointmentWrites, transactionManager,
                 Clock.fixed(deadline, ZoneOffset.UTC), hospitalRules, appointmentLocks);
         assertThat(atDeadline.cancel(booked.appointmentNo(), patientId).code()).isEqualTo("CANCEL_CUTOFF_PASSED");
         assertThat(jdbc.queryForObject("SELECT status FROM appointment_slot WHERE id = ?", String.class, slotId))
                 .isEqualTo("RESERVED");
-        var before = new AppointmentWriteService(jdbc.getDataSource(), transactionManager,
+        var before = new AppointmentWriteService(appointmentWrites, transactionManager,
                 Clock.fixed(deadline.minusMillis(1), ZoneOffset.UTC), hospitalRules, appointmentLocks);
         assertThat(before.cancel(booked.appointmentNo(), patientId).success()).isTrue();
         assertThat(jdbc.queryForObject("SELECT status FROM appointment_slot WHERE id = ?", String.class, slotId))

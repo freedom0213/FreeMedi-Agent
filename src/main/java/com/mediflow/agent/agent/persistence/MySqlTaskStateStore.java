@@ -1,5 +1,6 @@
 package com.mediflow.agent.agent.persistence;
 
+import com.mediflow.agent.mapper.guide.TaskPersistenceMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;

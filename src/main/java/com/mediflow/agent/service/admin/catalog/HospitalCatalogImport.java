@@ -1,11 +1,12 @@
 package com.mediflow.agent.service.admin.catalog;
 
+import com.mediflow.agent.mapper.admin.catalog.AdminCatalogQueryMapper;
+import com.mediflow.agent.mapper.admin.catalog.AdminCatalogQueryMapper.ImportDoctorRow;
 import com.mediflow.agent.service.appointment.policy.HospitalRules;
 import com.mediflow.agent.service.appointment.query.SlotQueryService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -13,8 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -33,15 +34,12 @@ public class HospitalCatalogImport {
     public record Row(int line, String key, String state, String message) {}
     public record Preview(String token, List<Row> rows) {}
     private record Entry(Row row, Runnable apply) {}
-    private record Department(long id, String name, String status) {}
-    private record Doctor(long id, long department, String name, String title, String status) {}
-
     private static final Pattern FIELD = Pattern.compile("\"((?:[^\"]|\"\")*)\"|([^,\"]*)");
-    private final JdbcTemplate jdbc;
+    private final AdminCatalogQueryMapper queries;
     private final AdminCatalogService catalog;
 
-    public HospitalCatalogImport(JdbcTemplate jdbc, AdminCatalogService catalog) {
-        this.jdbc = jdbc;
+    public HospitalCatalogImport(AdminCatalogQueryMapper queries, AdminCatalogService catalog) {
+        this.queries = queries;
         this.catalog = catalog;
     }
 
@@ -105,16 +103,16 @@ public class HospitalCatalogImport {
     }
 
     private Entry department(int line, String code, String name) {
-        var existing = department(code);
+        var existing = queries.importDepartment(code).orElse(null);
         if (existing != null) return duplicate(line, code, name.equals(existing.name()) && "ACTIVE".equals(existing.status()));
         return ready(line, code, () -> catalog.createDepartment(code, name, null));
     }
 
     private Entry doctor(int line, String code, String name, String departmentCode, String title) {
-        var department = department(departmentCode);
+        var department = queries.importDepartment(departmentCode).orElse(null);
         if (department == null || !"ACTIVE".equals(department.status())) throw invalid("所属科室不存在或未启用。");
         var existing = doctor(code);
-        if (existing != null) return duplicate(line, code, existing.department() == department.id()
+        if (existing != null) return duplicate(line, code, existing.departmentId() == department.id()
                 && name.equals(existing.name()) && title.equals(Objects.toString(existing.title(), ""))
                 && "ACTIVE".equals(existing.status()));
         AdminCatalogService.validateNewDoctorCode(code);
@@ -131,35 +129,27 @@ public class HospitalCatalogImport {
         if (start.getSecond() != 0 || start.getNano() != 0) throw invalid("开始时间须填写到分钟。");
         var first = date.atTime(start);
         var end = first.plusMinutes((long) count * minutes);
-        var slots = jdbc.query("""
-                SELECT s.slot_no, s.start_at, s.end_at, sc.status FROM doctor_schedule sc
-                LEFT JOIN appointment_slot s ON s.schedule_id=sc.id
-                WHERE sc.doctor_id=? AND sc.schedule_date=? AND sc.clinic_period=? ORDER BY s.slot_no
-                """, (row, i) -> {
-                    Timestamp actualStart = row.getTimestamp(2);
-                    return actualStart != null && row.getInt(1) == i + 1 && "OPEN".equals(row.getString(4))
-                            && actualStart.toInstant().equals(first.plusMinutes((long) i * minutes).atZone(HospitalRules.ZONE).toInstant())
-                            && row.getTimestamp(3).toInstant().equals(first.plusMinutes((long) (i + 1) * minutes).atZone(HospitalRules.ZONE).toInstant());
-                }, existing.id(), date, period.name());
-        if (!slots.isEmpty()) return duplicate(line, key, slots.size() == count && slots.stream().allMatch(Boolean::booleanValue));
+        var slots = queries.importSlots(existing.id(), date, period.name());
+        if (!slots.isEmpty()) return duplicate(line, key, slotsMatch(slots, first, minutes, count));
         catalog.validateWindow(first, end, period);
-        return ready(line, key, () -> catalog.createSchedule(existing.department(), existing.id(), date, period, start, minutes, count));
+        return ready(line, key, () -> catalog.createSchedule(existing.departmentId(), existing.id(), date, period, start, minutes, count));
     }
 
-    private Department department(String code) {
-        return jdbc.query("SELECT id,name,status FROM department WHERE code=?",
-                (row, i) -> new Department(row.getLong(1), row.getString(2), row.getString(3)), code)
-                .stream().findFirst().orElse(null);
+    private static boolean slotsMatch(List<AdminCatalogQueryMapper.ImportSlotRow> slots,
+                                      LocalDateTime first, int minutes, int count) {
+        if (slots.size() != count) return false;
+        for (int i = 0; i < slots.size(); i++) {
+            var slot = slots.get(i);
+            var start = first.plusMinutes((long) i * minutes);
+            if (!Objects.equals(slot.number(), i + 1) || !"OPEN".equals(slot.status())
+                    || !start.atZone(HospitalRules.ZONE).toInstant().equals(slot.startAt())
+                    || !start.plusMinutes(minutes).atZone(HospitalRules.ZONE).toInstant().equals(slot.endAt())) return false;
+        }
+        return true;
     }
 
-    private Doctor doctor(String code) {
-        var matches = jdbc.query("""
-                SELECT d.id,d.department_id,d.name,d.title,IF(dp.status='ACTIVE',d.status,'DISABLED')
-                FROM doctor d JOIN department dp ON dp.id=d.department_id
-                WHERE d.code=? OR (d.code IS NULL AND CONCAT('D-',d.id)=?)
-                LIMIT 2
-                """, (row, i) -> new Doctor(row.getLong(1), row.getLong(2), row.getString(3), row.getString(4), row.getString(5)),
-                code, code);
+    private ImportDoctorRow doctor(String code) {
+        var matches = queries.importDoctors(code);
         if (matches.size() > 1) throw invalid("此编码对应多位医生，请核对医生目录中的编码冲突。");
         return matches.isEmpty() ? null : matches.get(0);
     }
