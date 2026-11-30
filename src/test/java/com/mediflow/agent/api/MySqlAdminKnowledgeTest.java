@@ -1843,6 +1843,50 @@ class MySqlAdminKnowledgeTest {
     }
 
     @Test
+    void administratorsCanOpenAndResetPatientAccountsWithRestrictedTemporaryPasswords() throws Exception {
+        String path = "/api/v1/admin/patients";
+        String name = "managed-demo-patient";
+        var input = Map.of("username", name, "displayName", "开户验收患者");
+        var admin = signIn(ADMIN_AUTH, ADMIN, ADMIN_PASSWORD, new MockHttpSession(), 204);
+        var token = csrf(ADMIN_AUTH, admin);
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        var created = catalogPost(path, admin, token, input).andExpect(status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
+        String initial = json.readTree(created).get("password").asText();
+        catalogPost(path, admin, token, input).andExpect(status().isConflict());
+        long id = jdbc.queryForObject("SELECT id FROM sys_user WHERE username=?", Long.class, name);
+        long adminId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username=?", Long.class, ADMIN);
+        catalogPost(path + "/" + adminId + "/password-reset", admin, token, null).andExpect(status().isNotFound());
+        var list = mvc.perform(get(path).session(admin).param("q", "开户验收")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].username").value(name))
+                .andExpect(jsonPath("$[0].temporaryPasswordExpiresAt").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(list).doesNotContain(initial, "passwordHash");
+
+        var restricted = signIn(PATIENT_AUTH, name, initial, new MockHttpSession(), 204);
+        mvc.perform(get(PATIENT_AUTH + "/session").session(restricted))
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
+        mvc.perform(get("/api/v1/appointments/mine").session(restricted)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        String personal = "Managed-Patient-Own!2026";
+        catalogPost(PATIENT_AUTH + "/password", restricted, csrf(PATIENT_AUTH, restricted),
+                Map.of("currentPassword", initial, "newPassword", personal)).andExpect(status().isNoContent());
+        var patient = signIn(PATIENT_AUTH, name, personal, new MockHttpSession(), 204);
+        mvc.perform(get(path).session(patient)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/appointments/mine").session(patient)).andExpect(status().isOk());
+
+        String resetPath = path + "/" + id + "/password-reset";
+        String temporary = json.readTree(catalogPost(resetPath, admin, token, null).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).get("password").asText();
+        mvc.perform(get(PATIENT_AUTH + "/session").session(patient)).andExpect(status().isUnauthorized());
+        signIn(PATIENT_AUTH, name, personal, new MockHttpSession(), 401);
+        signIn(PATIENT_AUTH, name, temporary, new MockHttpSession(), 204);
+        jdbc.update("UPDATE sys_user SET temporary_password_expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?", id);
+        signIn(PATIENT_AUTH, name, temporary, new MockHttpSession(), 401);
+    }
+
+    @Test
     void patientPasswordChangePreservesRecordsAndLeavesTheAdminSideSignedIn() throws Exception {
         String name = "security-patient", oldPassword = "Synthetic-Patient-Old!2026", newPassword = "Synthetic-Patient-New!2026";
         var passwords = beanFactory.getBean(org.springframework.security.crypto.password.PasswordEncoder.class);

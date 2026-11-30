@@ -4,6 +4,7 @@ import { shallowRef } from 'vue'
 interface PatientSession {
   patientId: string
   displayName: string
+  mustChangePassword?: boolean
 }
 
 interface CsrfResponse {

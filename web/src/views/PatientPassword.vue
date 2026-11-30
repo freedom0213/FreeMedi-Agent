@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppShell from '../components/AppShell.vue'
 import PasswordEditor from '../components/PasswordEditor.vue'
+import { patientSession } from '../api/auth'
 </script>
 
 <template>
@@ -8,8 +9,9 @@ import PasswordEditor from '../components/PasswordEditor.vue'
     <div class="page-wrap account-password">
       <section class="account-card" aria-labelledby="patient-password-title">
         <h1 id="patient-password-title">修改密码</h1>
-        <PasswordEditor />
-        <RouterLink class="button-secondary" :to="{ name: 'home' }">返回首页</RouterLink>
+        <p v-if="patientSession?.mustChangePassword">请先设置自己的密码，再使用预约服务。</p>
+        <PasswordEditor :temporary="patientSession?.mustChangePassword" />
+        <RouterLink v-if="!patientSession?.mustChangePassword" class="button-secondary" :to="{ name: 'home' }">返回首页</RouterLink>
       </section>
     </div>
   </AppShell>

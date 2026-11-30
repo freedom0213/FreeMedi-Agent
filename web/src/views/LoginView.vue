@@ -46,7 +46,7 @@ async function submit() {
         <button class="button-primary" type="submit" :disabled="busy">{{ busy ? '登录中…' : '登录' }}</button>
         <details class="forgot-password">
           <summary>忘记密码</summary>
-          <p>请联系院方账号服务人员，完成身份核验后办理密码重置。</p>
+          <p>请联系院方账号服务人员办理开户或重置密码。使用院方提供的临时密码登录后，请先设置新密码。</p>
           <p v-if="hospital?.contact">院方联系方式 {{ hospital.contact }}</p>
         </details>
       </form>

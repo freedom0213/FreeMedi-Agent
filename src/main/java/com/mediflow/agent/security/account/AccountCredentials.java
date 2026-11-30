@@ -76,15 +76,20 @@ public class AccountCredentials {
         record(principal.accountId(), principal.accountId(), Action.PASSWORD_CHANGED);
     }
 
-    @Transactional
-    public TemporaryPassword resetStaffPassword(long id, long operator) {
+    public TemporaryPassword issueTemporaryPassword() {
         byte[] entropy = new byte[24];
         random.nextBytes(entropy);
         String password = Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
         Instant expires = clock.instant().plus(24, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
-        setPassword(id, password, Timestamp.from(expires));
-        record(id, operator, Action.PASSWORD_RESET);
         return new TemporaryPassword(password, expires);
+    }
+
+    @Transactional
+    public TemporaryPassword resetPassword(long id, long operator) {
+        var temporary = issueTemporaryPassword();
+        setPassword(id, temporary.password(), Timestamp.from(temporary.expiresAt()));
+        record(id, operator, Action.PASSWORD_RESET);
+        return temporary;
     }
 
     private void setPassword(long id, String password, Timestamp expires) {

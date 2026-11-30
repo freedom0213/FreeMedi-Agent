@@ -41,7 +41,7 @@ public final class RoleSession {
                             if (!credentials.valid(state, account)) {
                                 SecurityContextHolder.clearContext();
                                 contexts.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
-                            } else if (state.temporaryExpiresAt() != null && !passwordAction(request)) {
+                            } else if (state.temporaryExpiresAt() != null && !passwordAction(request, role)) {
                                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                                 response.setContentType("application/json");
                                 response.getWriter().write("{\"code\":\"PASSWORD_CHANGE_REQUIRED\"}");
@@ -53,11 +53,13 @@ public final class RoleSession {
                 }, CsrfFilter.class);
     }
 
-    private static boolean passwordAction(HttpServletRequest request) {
+    private static boolean passwordAction(HttpServletRequest request, String role) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
+        String auth = "ADMIN".equals(role) ? "/api/v1/admin/auth" : "/api/v1/auth";
         return switch (request.getMethod()) {
-            case "GET" -> path.equals("/api/v1/admin/auth/csrf") || path.equals("/api/v1/admin/auth/session");
-            case "POST" -> path.equals("/api/v1/admin/auth/logout") || path.equals("/api/v1/admin/auth/password");
+            case "GET" -> path.equals(auth + "/csrf") || path.equals(auth + "/session")
+                    || ("PATIENT".equals(role) && path.equals("/api/v1/hospital"));
+            case "POST" -> path.equals(auth + "/logout") || path.equals(auth + "/password");
             default -> false;
         };
     }

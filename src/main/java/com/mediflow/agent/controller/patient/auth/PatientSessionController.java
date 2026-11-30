@@ -20,10 +20,10 @@ public class PatientSessionController {
 
     @GetMapping("/session")
     public PatientSession session(@AuthenticationPrincipal PatientAccount account) {
-        return new PatientSession(Long.toString(account.getPatient().userId()), account.getDisplayName());
+        return new PatientSession(Long.toString(account.getPatient().userId()), account.getDisplayName(), account.mustChangePassword());
     }
 
-    public record PatientSession(String patientId, String displayName) { }
+    public record PatientSession(String patientId, String displayName, boolean mustChangePassword) { }
 
     public record CsrfResponse(String headerName, String token, String patientId) { }
 }

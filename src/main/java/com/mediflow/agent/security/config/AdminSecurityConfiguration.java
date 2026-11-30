@@ -58,7 +58,7 @@ public class AdminSecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/auth/csrf").permitAll()
                         .requestMatchers("/api/v1/admin/auth/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/staff/**", "/api/v1/admin/setup/**",
+                        .requestMatchers("/api/v1/admin/staff/**", "/api/v1/admin/patients/**", "/api/v1/admin/setup/**",
                                 "/api/v1/admin/catalog/departments", "/api/v1/admin/catalog/doctors",
                                 "/api/v1/admin/agent/model-config/**", "/api/v1/admin/agent/prompt-templates/**",
                                 "/api/v1/admin/agent/tools/**").access(access.allow(Role.SYSTEM_ADMIN))

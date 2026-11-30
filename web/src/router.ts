@@ -29,6 +29,7 @@ const router = createRouter({
       children: [
         { path: '', name: 'admin-home', component: () => import('./admin/AdminHome.vue') },
         { path: 'staff', name: 'admin-staff', component: () => import('./admin/AdminStaff.vue') },
+        { path: 'patients', name: 'admin-patients', component: () => import('./admin/AdminPatients.vue') },
         { path: 'setup', name: 'admin-setup', component: () => import('./admin/HospitalSetup.vue') },
         { path: 'initialize', name: 'admin-initialize', component: () => import('./admin/HospitalInitialization.vue') },
         { path: 'departments', name: 'admin-departments', component: () => import('./admin/CatalogDirectory.vue'), props: { kind: 'departments' } },
@@ -73,6 +74,7 @@ router.beforeEach(async (to) => {
     return
   }
   const patient = await readSession().catch(() => null)
+  if (patient?.mustChangePassword && to.name !== 'patient-password') return { name: 'patient-password' }
   if (to.meta.requiresPatient && !patient) return { name: 'login', query: { next: to.fullPath } }
   if (to.name === 'login' && patient) return loginTarget(to.query.next)
 })

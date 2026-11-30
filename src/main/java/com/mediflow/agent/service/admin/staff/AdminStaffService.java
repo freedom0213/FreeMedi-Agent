@@ -86,7 +86,7 @@ public class AdminStaffService {
         if (!"ACTIVE".equals(lockManaged(operator, id))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "请先恢复账号，再重置密码。");
         }
-        return credentials.resetStaffPassword(id, operator.accountId());
+        return credentials.resetPassword(id, operator.accountId());
     }
 
     @Transactional(readOnly = true)

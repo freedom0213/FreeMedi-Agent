@@ -35,6 +35,7 @@ const groups = [
   ] },
   { id: 'settings', label: '系统设置', icon: Settings, pages: [
     { name: 'admin-staff', label: '岗位账号' },
+    { name: 'admin-patients', label: '患者账号' },
     { name: 'admin-setup', label: '业务启用' },
   ] },
 ]

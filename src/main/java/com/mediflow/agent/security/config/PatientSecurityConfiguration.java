@@ -28,13 +28,14 @@ public class PatientSecurityConfiguration {
     }
 
     @Bean
-    UserDetailsService patientAccounts(JdbcTemplate jdbc) {
+    UserDetailsService patientAccounts(JdbcTemplate jdbc, AccountCredentials credentials) {
         return username -> jdbc.query("""
-                SELECT id, username, password_hash, display_name, status, credential_version
+                SELECT id, username, password_hash, display_name, status, credential_version, temporary_password_expires_at
                 FROM sys_user WHERE username = ? AND role = 'PATIENT'
                 """, (row, index) -> new PatientAccount(row.getLong("id"), row.getString("username"),
                 row.getString("password_hash"), row.getString("display_name"),
-                "ACTIVE".equals(row.getString("status")), row.getLong("credential_version")), username)
+                credentials.loginAllowed("ACTIVE".equals(row.getString("status")), row.getTimestamp("temporary_password_expires_at")),
+                row.getLong("credential_version"), row.getTimestamp("temporary_password_expires_at") != null), username)
                 .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Patient not found"));
     }
 

@@ -211,7 +211,7 @@ export function canOpenAdmin(name: unknown) {
   if (name === 'admin-visit-review') return adminHas('VISIT_SUPERVISOR')
   if (name === 'admin-document' || (typeof name === 'string' && name.startsWith('admin-knowledge'))) return adminHas('KNOWLEDGE')
   return adminHas('SYSTEM_ADMIN') && ['admin-departments', 'admin-doctors', 'admin-model-config',
-    'admin-prompt-templates', 'admin-tool-registry', 'admin-staff', 'admin-setup', 'admin-initialize'].includes(String(name))
+    'admin-prompt-templates', 'admin-tool-registry', 'admin-staff', 'admin-patients', 'admin-setup', 'admin-initialize'].includes(String(name))
 }
 const sessionChanges = new BroadcastChannel('freemedi-admin-session')
 sessionChanges.onmessage = () => {
@@ -430,6 +430,15 @@ export interface StaffMember {
   status: 'ACTIVE' | 'DISABLED'; temporaryPasswordExpiresAt: string | null
 }
 export interface TemporaryPassword { password: string; expiresAt: string }
+export interface PatientAccountRow {
+  id: number; username: string; displayName: string; status: string; temporaryPasswordExpiresAt: string | null
+}
+export const listPatientAccounts = async (q: string, signal: AbortSignal) =>
+  (await adminHttp.get<PatientAccountRow[]>('/patients', { params: { q }, signal })).data
+export const createPatientAccount = (account: { username: string; displayName: string }) =>
+  writeAgentSettings<TemporaryPassword>('post', '/patients', account)
+export const resetPatientPassword = (id: number) =>
+  writeAgentSettings<TemporaryPassword>('post', '/patients/' + id + '/password-reset', undefined)
 export interface StaffSecurityEvent {
   id: number; operator: string; action: 'DISABLED' | 'ENABLED' | 'PASSWORD_RESET' | 'PASSWORD_CHANGED'; occurredAt: string
 }
