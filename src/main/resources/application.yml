@@ -19,6 +19,7 @@ spring:
     clean-disabled: true
 
 mybatis-plus:
+  type-handlers-package: com.mediflow.agent.mapper.knowledge.type
   configuration:
     map-underscore-to-camel-case: true
 
@@ -26,6 +27,8 @@ server:
   port: ${MEDIFLOW_SERVER_PORT:8080}
 
 mediflow:
+  setup:
+    required: ${MEDIFLOW_SETUP_REQUIRED:false}
   agent:
     max-steps: ${MEDIFLOW_AGENT_MAX_STEPS:8}
     model-timeout-ms: ${MEDIFLOW_AGENT_MODEL_TIMEOUT_MS:15000}

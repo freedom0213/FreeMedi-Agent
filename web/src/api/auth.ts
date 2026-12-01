@@ -4,6 +4,7 @@ import { shallowRef } from 'vue'
 interface PatientSession {
   patientId: string
   displayName: string
+  mustChangePassword?: boolean
 }
 
 interface CsrfResponse {
@@ -24,7 +25,7 @@ function announceSessionChange() {
 
 export const patientSession = shallowRef<PatientSession | null>(null)
 
-const patientPaths = new Set(['/guide', '/booking', '/appointments'])
+const patientPaths = new Set(['/guide', '/booking', '/appointments', '/account/password'])
 
 export function loginTarget(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/')) return '/'
@@ -57,12 +58,27 @@ export async function readSession() {
 }
 
 export async function login(username: string, password: string, next: string) {
-  const { data } = await authHttp.get<CsrfResponse>('/csrf')
   await authHttp.post('/login', new URLSearchParams({ username, password }), {
-    headers: { [data.headerName]: data.token },
+    headers: await publicAuthCsrfHeaders(),
   })
   announceSessionChange()
   window.location.replace(next)
+}
+
+export async function registerPatient(username: string, displayName: string, password: string) {
+  await authHttp.post('/register', { username, displayName, password }, { headers: await publicAuthCsrfHeaders() })
+}
+
+export async function checkPatientUsername(username: string, signal: AbortSignal) {
+  const { data } = await authHttp.post<{ available: boolean }>('/register/availability', { username }, {
+    headers: await publicAuthCsrfHeaders(signal), signal,
+  })
+  return data.available
+}
+
+async function publicAuthCsrfHeaders(signal?: AbortSignal): Promise<Record<string, string>> {
+  const { data } = await authHttp.get<CsrfResponse>('/csrf', { signal })
+  return { [data.headerName]: data.token }
 }
 
 export async function patientCsrfHeaders(): Promise<Record<string, string>> {
@@ -79,4 +95,11 @@ export async function logout() {
   await authHttp.post('/logout', undefined, { headers: await patientCsrfHeaders() })
   announceSessionChange()
   window.location.replace('/login')
+}
+
+export async function changePatientPassword(currentPassword: string, newPassword: string) {
+  await authHttp.post('/password', { currentPassword, newPassword }, { headers: await patientCsrfHeaders() })
+  patientSession.value = null
+  announceSessionChange()
+  window.location.replace('/login?reason=password-changed')
 }
