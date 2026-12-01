@@ -44,6 +44,7 @@ public class PatientSecurityConfiguration {
         RoleSession.configure(http, "PATIENT", credentials);
         return http.authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(ERROR).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/availability").anonymous()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf",
                                 "/api/v1/hospital",
                                 "/api/v1/departments", "/api/v1/departments/*/doctors", "/api/v1/slots", "/api/v1/slots/window").permitAll()

@@ -1850,6 +1850,54 @@ class MySqlAdminKnowledgeTest {
     }
 
     @Test
+    void guestsCanRegisterOnlyNewPatientAccountsWithTheirOwnPassword() throws Exception {
+        String path = PATIENT_AUTH + "/register";
+        String availability = path + "/availability";
+        String username = "self-registered-patient";
+        String password = "Synthetic-Patient-Self!2026";
+        var input = Map.of("username", username, "displayName", " 自助注册患者 ", "password", password, "role", "ADMIN");
+        var guest = new MockHttpSession();
+        var token = csrf(PATIENT_AUTH, guest);
+        mvc.perform(post(path).session(guest).contentType("application/json").content(json.writeValueAsString(input)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(availability).session(guest).contentType("application/json")
+                        .content(json.writeValueAsString(Map.of("username", username))))
+                .andExpect(status().isForbidden());
+        catalogPost(availability, guest, token, Map.of("username", "invalid account"))
+                .andExpect(status().isBadRequest());
+        catalogPost(availability, guest, token, Map.of("username", username)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(true));
+        catalogPost(availability, guest, token, Map.of("username", ADMIN)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(false));
+        catalogPost(path, guest, token, Map.of("username", username, "displayName", "患者", "password", "short"))
+                .andExpect(status().isBadRequest());
+        catalogPost(path, guest, token, Map.of("username", username, "displayName", "患者", "password", "密".repeat(25)))
+                .andExpect(status().isBadRequest());
+        catalogPost(path, guest, token, input).andExpect(status().isCreated());
+        catalogPost(availability, guest, token, Map.of("username", "SELF-REGISTERED-PATIENT")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(false));
+        catalogPost(path, guest, token, input).andExpect(status().isConflict());
+        catalogPost(path, guest, token, Map.of("username", ADMIN, "displayName", "患者", "password", password))
+                .andExpect(status().isConflict());
+        mvc.perform(get(PATIENT_AUTH + "/session").session(guest)).andExpect(status().isUnauthorized());
+
+        var row = jdbc.queryForMap("SELECT id, role, status, password_hash, temporary_password_expires_at "
+                + "FROM sys_user WHERE username = ?", username);
+        assertThat(row).containsEntry("role", "PATIENT").containsEntry("status", "ACTIVE")
+                .containsEntry("temporary_password_expires_at", null);
+        var passwords = beanFactory.getBean(org.springframework.security.crypto.password.PasswordEncoder.class);
+        assertThat(passwords.matches(password, (String) row.get("password_hash"))).isTrue();
+        var patient = signIn(PATIENT_AUTH, username, password, guest, 204);
+        mvc.perform(get(PATIENT_AUTH + "/session").session(patient)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientId").value(row.get("id").toString()))
+                .andExpect(jsonPath("$.displayName").value("自助注册患者"))
+                .andExpect(jsonPath("$.mustChangePassword").value(false));
+        mvc.perform(get("/api/v1/appointments/mine").session(patient)).andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        signIn(ADMIN_AUTH, username, password, new MockHttpSession(), 401);
+    }
+
+    @Test
     void administratorsCanOpenAndResetPatientAccountsWithRestrictedTemporaryPasswords() throws Exception {
         String path = "/api/v1/admin/patients";
         String name = "managed-demo-patient";

@@ -13,6 +13,7 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: HomeView },
     { path: '/login', name: 'login', component: LoginView },
+    { path: '/register', name: 'patient-register', component: () => import('./views/PatientRegister.vue') },
     { path: '/guide', name: 'guide', component: AgentView, meta: { requiresPatient: true } },
     { path: '/booking', name: 'booking', component: BookingView, meta: { requiresPatient: true } },
     { path: '/appointments', name: 'appointments', component: AppointmentsView, meta: { requiresPatient: true } },
@@ -76,7 +77,7 @@ router.beforeEach(async (to) => {
   const patient = await readSession().catch(() => null)
   if (patient?.mustChangePassword && to.name !== 'patient-password') return { name: 'patient-password' }
   if (to.meta.requiresPatient && !patient) return { name: 'login', query: { next: to.fullPath } }
-  if (to.name === 'login' && patient) return loginTarget(to.query.next)
+  if (patient && (to.name === 'login' || to.name === 'patient-register')) return loginTarget(to.query.next)
 })
 
 export default router

@@ -1,6 +1,7 @@
 package com.mediflow.agent.security.account;
 
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -55,6 +56,27 @@ public class AccountCredentials {
     boolean valid(State state, SessionAccount principal) {
         return state != null && state.active() && state.version() == principal.credentialVersion()
                 && (state.temporaryExpiresAt() == null || clock.instant().isBefore(state.temporaryExpiresAt()));
+    }
+
+    public boolean patientUsernameAvailable(String username) {
+        return !Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM sys_user WHERE username = ?)", Boolean.class, username));
+    }
+
+    public void registerPatient(String username, String displayName, String password) {
+        try {
+            validateNewPassword(password);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
+        }
+        try {
+            jdbc.update("""
+                    INSERT INTO sys_user(username, password_hash, display_name, role, status)
+                    VALUES (?, ?, ?, 'PATIENT', 'ACTIVE')
+                    """, username, passwords.encode(password), displayName.strip());
+        } catch (DuplicateKeyException duplicate) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该账号已被使用，请换一个账号。");
+        }
     }
 
     @Transactional

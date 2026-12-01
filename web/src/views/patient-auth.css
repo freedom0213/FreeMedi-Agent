@@ -1,0 +1,10 @@
+.patient-auth-page { padding-block: clamp(32px, 7vw, 88px); }
+.patient-auth-card { display: grid; gap: 16px; max-width: 416px; margin-inline: auto; padding: 28px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+.patient-auth-card h1 { margin: 0; font-size: 26px; }
+.patient-auth-card p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+.patient-auth-card small { font-size: 13px; color: var(--ink-soft); }
+.patient-auth-card label, .patient-auth-field { display: grid; gap: 7px; }
+.patient-auth-card label { font-size: 13px; }
+.patient-auth-card input { min-height: 42px; width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); }
+.patient-auth-card .patient-auth-error { color: var(--red); }
+.patient-auth-card .patient-auth-success { color: var(--green); }

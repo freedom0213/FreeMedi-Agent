@@ -88,7 +88,7 @@ const navItems = [
             <RouterLink class="profile-button" :to="{ name: 'patient-password' }">修改密码</RouterLink>
             <button class="profile-button" type="button" :disabled="loggingOut" @click="signOut">退出登录</button>
           </template>
-          <RouterLink v-else-if="route.name !== 'login'" class="profile-button" to="/login">患者登录</RouterLink>
+          <RouterLink v-else-if="route.name !== 'login' && route.name !== 'patient-register'" class="profile-button" to="/login">患者登录</RouterLink>
         </div>
       </div>
     </header>
